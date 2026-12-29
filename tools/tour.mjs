@@ -15,7 +15,7 @@ await step('offer', async () => { await p.eval('game.sim.do(13,0,60)'); await p.
 await step('chosen', async () => { await p.key('Digit1'); await p.key('Digit1', false); await p.until('game.state==="play"', 3000) })
 await step('pause', async () => { await p.key('Escape'); await p.key('Escape', false); await p.until('game.state==="pause"', 3000) })
 await step('resumed', async () => { await wait(300); await p.key('Escape'); await p.key('Escape', false); await p.until('game.state==="play"', 3000) })
-await step('map', async () => { await p.key('KeyM'); await p.key('KeyM', false); await p.until('game.ui.name==="map"', 3000) })
+await step('map', async () => { await p.eval('game.state==="offer"&&game.offerVerb(3)'); await wait(300); await p.key('KeyM'); await p.key('KeyM', false); await p.until('game.ui.name==="map"', 3000) })
 await p.eval('game.resume()')
 await step('fusion', async () => { await p.eval('(()=>{const s=game.sim;s.do(5,0,8);s.do(5,1,8);s.do(5,7,5);s.do(10,0,9);s.do(13,0,999)})()'); await wait(6000) })
 await p.eval('game.state==="offer"&&game.offerVerb(3)')

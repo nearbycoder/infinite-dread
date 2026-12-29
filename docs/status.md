@@ -16,7 +16,7 @@ The design asks for a very large game. This is its first milestone: one complete
 | Modes | 10 | 6 |
 | Equipment | 500 | none |
 | Dungeons | 100 | none; rifts and lairs in the open world only |
-| Music | 30 tracks | one generated score that adapts to region and danger |
+| Music | 30 tracks | a title, ten regions, eight colossi and two endings on one theme, played live and adapting to danger |
 | Visible crowd | 10,000 | reached; see [performance](performance.md) |
 | Simulated crowd | 100,000 | not reached: 24,576 as individuals, the rest as marching groups |
 
@@ -25,5 +25,7 @@ Not started: equipment and its rarities, dungeons, prestige beyond the Refuge, q
 ## Tested, and not
 
 Everything was tested in Chrome on one Apple M5 Max. Touch and controller input were tested with simulated events, not real devices. Safari, Firefox, Windows, phones and slower graphics chips have not been tried. Quality drops by itself when the frame rate does, but nobody has seen how far down that reaches.
+
+The sound was tuned from loudness meters, spectrograms and masking tests, not by ear. It needs people to listen to it. Whether slow machines drop out has not been tested.
 
 Balance was tuned with bots that step out of danger circles and pick upgrades sensibly. It needs people.
