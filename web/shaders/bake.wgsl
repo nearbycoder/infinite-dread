@@ -99,7 +99,11 @@ fn hill(q: vec2f) -> f32 { let c = clamp(q, vec2f(0), vec2f(510.99)); let b = ve
 }
 /// One sheet of coarser shadow maps: averages of 2, 4 and 8 texels a side.
 @group(0) @binding(4) var fine2: texture_depth_2d;
-fn mean(at: vec2i, n: i32) -> f32 { var s = 0.0; for (var y = 0; y < n; y++) { for (var x = 0; x < n; x++) { s += textureLoad(fine2, at * n + vec2i(x, y), 0); } } return s / f32(n * n); }
+@group(0) @binding(5) var four: sampler; // takes four texels in one read
+fn mean(at: vec2i, n: i32) -> f32 {
+  let size = vec2f(textureDimensions(fine2)); var s = 0.0;
+  for (var y = 1; y < n; y += 2) { for (var x = 1; x < n; x += 2) { s += dot(textureGather(fine2, four, vec2f(at * n + vec2i(x, y)) / size), vec4f(1.0)); } } return s / f32(n * n);
+}
 @fragment fn halve(v: V) -> @builtin(frag_depth) f32 {
   let half = i32(textureDimensions(fine2).x) / 2; let p = vec2i(v.pos.xy);
   if (p.x < half) { return mean(p, 2); } if (p.y < half / 2) { return mean(p - vec2i(half, 0), 4); } let q = p - vec2i(half, half / 2); if (q.x < half / 4 && q.y < half / 4) { return mean(q, 8); } return 1.0;

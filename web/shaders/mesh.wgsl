@@ -128,7 +128,9 @@ fn dress(v: V, ff: bool) -> vec3f {
   let ray = F.player.xyz + vec3f(0.0, 1.3, 0.0) - F.eye.xyz; let len = length(ray); let along = clamp(dot(v.p - F.eye.xyz, ray) / (len * len), 0.0, 1.0); let off = length(v.p - F.eye.xyz - ray * along);
   let clear = smoothstep(1.5, 3.8, off) * smoothstep(0.10, 0.34, distance(v.p, F.eye.xyz) / len); let way = v.fx.z; var q = v; q.fx.z = 0.0;
   let edge = 1.0 - max(dot(normalize(v.n) * select(-1.0, 1.0, ff), normalize(F.eye.xyz - v.p)), 0.0); // outlines stay, so you still know what it is
-  let c = dress(q, ff); return vec4f(c, mix(1.0, max(clear, 0.13 + 0.30 * edge * edge * edge), way) * BODY);
+  if (q.fx.z == 0.0) { q.fx.z = fract(v.fx.x) / 0.49; } // its flash rides on the tint number
+  var c = dress(q, ff); if (F.opt.x > 0.5) { let h = mist(v.p, false, 8, 0.5); c = c * h.a + h.rgb; } // drawn after the haze, so it brings its own
+  return vec4f(c, mix(1.0, max(clear, 0.13 + 0.30 * edge * edge * edge), way) * BODY);
 }
 /// Handing over from one level of detail to the next. A pixel holds four samples, so the coming model takes one, then two,
 /// then three of them: a true blend, in order with everything around it, and no dots. The step rides on the tint number.
@@ -139,6 +141,6 @@ fn part(v: V, ff: bool, coming: bool) -> Part { let code = u32(v.fx.x + 0.5); va
 @fragment fn fsNone() -> @location(0) vec4f { return vec4f(0.0); }
 @fragment fn fsPlain(v: V) -> @location(0) vec4f {
   if (v.p.y < 0.02) { discard; }
-  var n = normalize(v.n); if (dot(n, F.eye.xyz - v.p) < 0.0) { n = -n; } let tint = F.tint[u32(v.fx.x + 0.5)].rgb; let k = max(v.fx.y, 0.0);
+  var n = normalize(v.n); if (dot(n, F.eye.xyz - v.p) < 0.0) { n = -n; } let tint = F.tint[u32(v.fx.x + 0.5) & 15u].rgb; let k = max(v.fx.y, 0.0);
   let c = mix(v.col.rgb, tint * (0.25 + dot(v.col.rgb, vec3f(0.5))), k * 0.75); return vec4f(fogged(plain(v.p, n, c, v.col.rgb * v.col.a * 5.5 + tint * k * 0.6), v.p), 1.0);
 }

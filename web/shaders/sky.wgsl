@@ -44,7 +44,7 @@ fn cloud(p: vec3f, fine: bool) -> f32 {
   }
   // Banks along the horizon: seen from the side, so they are drawn as walls of cloud with lit crowns, in two ranks.
   if (d.y < 0.55 && d.y > -0.02) {
-    let az = atan2(d.z, d.x) / 6.2831853; let saz = atan2(sun.z, sun.x) / 6.2831853; let toward = normalize(vec2f(fract(saz - az + 0.5) - 0.5, max(sun.y, 0.1) * 0.35 - d.y * 0.2 + 0.05));
+    let az = atan2(d.z, d.x) / 6.2831853; let saz = atan2(sun.z, sun.x) / 6.2831853; let lead = vec2f(sin((saz - az) * 6.2831853) * 0.159, max(sun.y, 0.1) * 0.35 - d.y * 0.2 + 0.05); let toward = lead / max(length(lead), 0.06); // comes round smoothly behind you: a plain angle would leave a seam there
     for (var k = 0; k < 2; k++) {
       let f = f32(k); let u = vec2f(az * (8.0 - f * 3.0) + F.wind.w * 0.00007 * (1.0 + f), d.y * (1.55 - f * 0.45) * 1.3); let z = 0.13 + f * 0.41; let puff = textureSampleLevel(volT, rep, vec3f(u, z), 0.0); let bits = textureSampleLevel(volT, rep, vec3f(u * 3.0 + 0.3, z + 0.2 + F.eye.w * 0.0015), 0.0); let tall = textureSampleLevel(volT, rep, vec3f(az * (3.0 - f), 0.7, z), 0.0).a;
       let roof = (0.03 + 0.34 * tall * tall * (0.45 + F.sky.x)) * (1.25 - 0.45 * f); let mass = puff.r * 0.75 + puff.g * 0.35 + bits.b * 0.16 - 0.52 + (roof - d.y) * 4.2; let body = smoothstep(0.0, 0.16, mass); if (body <= 0.003) { continue; }

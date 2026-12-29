@@ -24,16 +24,7 @@ struct O { @location(0) ao: vec4f, @location(1) haze: vec4f }
     }
     ao = pow(clamp(1.0 - o * 0.23, 0.0, 1.0), 1.35); ao = mix(ao, 1.0, smoothstep(140.0, 260.0, lin));
   }
-  // Haze: walk from the lens to the surface and ask at every step whether the sun, or a fire, reaches it.
-  let ray = p - F.eye.xyz; let len = min(length(ray), 140.0); let dir = ray / max(length(ray), 0.001); let N = i32(F.opt.y * 0.4 + 6.0); var T = 1.0; var L = vec3f(0);
-  let mu = dot(dir, F.sun.xyz); let ph = 0.30 + 2.3 * pow(max(mu, 0.0), 9.0) + 0.65 * pow(max(mu, 0.0), 2.0); let thick = (F.fog.w * 0.50 + 0.0005) * select(1.0, 1.0 - 0.75 * smoothstep(0.04, 0.30, dir.y), z >= 1.0); /* the open sky has its own haze; more would bleach the Hollow Sun */ var last = 0.0;
-  for (var i = 0; i < N; i++) {
-    let f = (f32(i) + IG) / f32(N); let s = len * f * f; let ds = max(s - last, 0.0); last = s; let q = F.eye.xyz + dir * s; let y = q.y - F.player.y;
-    // Mist lies low and drifts in banks.
-    let bank = textureSampleLevel(volT, rep, vec3f(q.xz * 0.013 + F.wind.xy * F.eye.w * 0.016, q.y * 0.03 + F.eye.w * 0.004), 0.0); let wisp = 0.20 + 1.9 * smoothstep(0.30, 0.80, bank.a * 0.75 + bank.g * 0.25); let den = thick * (exp(-max(y, 0.0) * 0.15) * 1.9 * wisp + 0.40);
-    let k = exp(-den * ds); let lit = F.sunCol.rgb * ph * 0.30 * sunQuick(q) * (1.0 - F.sun.w * 0.45) + F.fog.rgb * 0.26 + F.amb.rgb * 0.16 + glow(q) * 0.55 * exp(-max(y, 0.0) * 0.32); L += T * (1.0 - k) * lit; T *= k;
-  }
-  return O(vec4f(ao, min(lin, 1000.0), 0.0, 1.0), vec4f(L, T));
+  return O(vec4f(ao, min(lin, 1000.0), 0.0, 1.0), mist(p, z >= 1.0, i32(F.opt.y * 0.4 + 6.0), IG));
 }
 fn sweep(v: V, dir: vec2f) -> O {
   let s = 1.0 / vec2f(textureDimensions(inA)); let c = textureSampleLevel(inA, clp, v.uv, 0.0).rg; var a = c.r; var h = textureSampleLevel(inB, clp, v.uv, 0.0); var wa = 1.0; var wh = 1.0; h *= 1.0;

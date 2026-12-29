@@ -14,6 +14,8 @@ struct V { @builtin(position) pos: vec4f, @location(0) p: vec3f }
 fn tex(uv: vec2f, dx: vec2f, dy: vec2f, l: i32) -> vec4f { return textureSampleGrad(detT, ani, uv, l, dx, dy); }
 /// The same map twice, at unrelated sizes and angles, so the eye never finds the repeat.
 fn duo(p: vec2f, dx: vec2f, dy: vec2f, s: f32, l: i32, m: f32) -> vec4f {
+  if (F.opt.x < 0.5) { let t = tex(p * s, dx * s, dy * s, l); return vec4f(t.xy * 2.0 - 1.0, t.z, t.w); } // low: one look is enough
+ 
   let a = tex(p * s, dx * s, dy * s, l); let r = mat2x2f(0.8, 0.6, -0.6, 0.8); let q = s * 0.27; let b = tex(r * p * q, r * dx * q, r * dy * q, l);
   let bn = transpose(r) * (b.xy * 2.0 - 1.0); return vec4f((a.xy * 2.0 - 1.0) * mix(1.0, 0.6, m) + bn * 0.8, mix(a.z, b.z, 0.4), mix(a.w, b.w, 0.45));
 }
@@ -81,7 +83,7 @@ fn cover(h0: f32, h1: f32, w: f32) -> f32 { return smoothstep(-0.10, 0.10, w * 1
   var S = surf(v.p, ng, alb); S.rim = 0.14; S.sss = W.b.x * 0.35 * (1.0 - rocky); var cob = 0.0;
   // Paving: whole at the heart of a square, breaking into single stones and then nothing towards its edge.
   let laid = s.w * (1.0 - 0.10 * (1.0 - W.b.z)) + (broad - 0.5) * (0.85 - 0.45 * W.b.z) + (vast - 0.5) * 0.35 * (1.0 - W.b.z) + (dab - 0.5) * 0.35;
-  if (s.w > 0.12 && laid > 0.38) {
+  if (s.w > 0.12 && laid > 0.38 && d < 190.0) {
     let q = xz * 1.18 + (vec2f(vnoise(xz * 0.21), vnoise(xz * 0.21 + 31.0)) - 0.5) * 2.6; let c0 = floor(q); var f1 = 9.0; var f2 = 9.0; var id = vec2f(0); var to = vec2f(0);
     for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let c = c0 + vec2f(f32(x), f32(y)); let o = c + 0.5 + (hash22(c) - 0.5) * 0.78 - q; let e = hash2(c + 19.0) * 0.22; let dd = max(abs(o.x) * 0.92 + abs(o.y) * 0.22, abs(o.y) * 0.92 + abs(o.x) * 0.22) + e; if (dd < f1) { f2 = f1; f1 = dd; id = c; to = o; } else if (dd < f2) { f2 = dd; } } }
     let keep = smoothstep(0.84, 0.92, laid + (hash2(id) - 0.5) * 0.34 + W.b.z * 0.36); let off = 1.0 - smoothstep(70.0, 190.0, d); cob = keep * off;
@@ -95,7 +97,7 @@ fn cover(h0: f32, h1: f32, w: f32) -> f32 { return smoothstep(-0.10, 0.10, w * 1
   S.alb *= mix(1.0, 0.50 + 0.98 * h, 0.35 + 0.65 * near); S.ao = mix(1.0, 0.5 + 0.5 * smoothstep(0.05, 0.5, h), near) * W.c.z;
   // Standing water: the low spots of flat ground hold a thin mirror. More in the wet lands, none where it burns.
   let wetland = clamp(0.35 + W.b.y * 0.8 + W.b.z * 0.55 + W.a.y * 0.3 - W.a.z - W.a.w - W.b.x, 0.0, 1.2); let level = smoothstep(0.985, 0.998, ng.y);
-  let wet = smoothstep(0.60, 0.68, fbm3(xz * 0.11 + 40.0) - h * 0.16 + 0.02 + (wetland - 0.35) * 0.09) * level * min(wetland * 2.0, 1.0) * (0.35 + 0.65 * max(cob, 1.0 - a.a)) * step(0.5, F.opt.x);
+  var wet = 0.0; if (F.opt.x > 0.5 && level * wetland > 0.0) { wet = smoothstep(0.60, 0.68, fbm3(xz * 0.11 + 40.0) - h * 0.16 + 0.02 + (wetland - 0.35) * 0.09) * level * min(wetland * 2.0, 1.0) * (0.35 + 0.65 * max(cob, 1.0 - a.a)); }
   tilt *= mix(near * (1.0 - far) + far, 0.04, wet); S.n = normalize(ng + tilt); S.alb *= 1.0 - 0.50 * wet; S.rough = mix(rough, 0.06, wet); S.ao = mix(S.ao, 1.0, wet);
   // Shores stay dark and shiny above the waterline.
   let shore = smoothstep(1.1, 0.1, v.p.y + (dab - 0.5) * 0.6); S.alb *= 1.0 - 0.42 * shore; S.rough = mix(S.rough, 0.34, shore * 0.8);
