@@ -1,0 +1,120 @@
+/// Stats, boons and heroes.
+namespace dread
+
+pub const MIGHT: u64 = 0
+pub const HASTE: u64 = 1
+pub const MULTI: u64 = 2
+pub const AREA: u64 = 3
+pub const DURATION: u64 = 4
+pub const VELOCITY: u64 = 5
+pub const PIERCE: u64 = 6
+pub const CRIT: u64 = 7
+pub const CRITDMG: u64 = 8
+pub const CHAINS: u64 = 9
+pub const KNOCK: u64 = 10
+pub const MAGNET: u64 = 11
+pub const SPEED: u64 = 12
+pub const INSIGHT: u64 = 13
+pub const LUCK: u64 = 14
+pub const VITALITY: u64 = 15
+pub const REGEN: u64 = 16
+pub const ARMOR: u64 = 17
+pub const LEGION: u64 = 18
+pub const AFFLICTION: u64 = 19
+pub const ECHO: u64 = 20
+pub const GREED: u64 = 21
+pub const STATS: u64 = 22
+
+/// Starting value, then the common-rarity increment. Rarity multiplies the increment.
+pub const STAT_BASE: [f32; 22] = [1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.05, 2.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 100.0, 0.4, 0.0, 0.0, 1.0, 0.0, 1.0]
+pub const STAT_STEP: [f32; 22] = [0.14, 0.09, 0.5, 0.11, 0.14, 0.14, 1.0, 0.05, 0.25, 1.0, 0.2, 0.3, 0.06, 0.1, 0.1, 22.0, 0.6, 1.5, 0.5, 0.25, 0.05, 0.2]
+pub const RARITY_MULT: [f32; 6] = [1.0, 1.6, 2.4, 3.6, 5.5, 9.0]
+pub const STAT_NAME: [str; 22] = [
+    "Might", "Haste", "Multitude", "Reach", "Persistence", "Velocity", "Piercing", "Precision", "Cruelty", "Conduction", "Force"
+    "Gravitas", "Stride", "Insight", "Fortune", "Vitality", "Mending", "Ironhide", "Legion", "Affliction", "Echo", "Greed"
+]
+pub const STAT_LINE: [str; 22] = [
+    "damage", "cast speed", "projectiles", "area of effect", "effect duration", "projectile speed", "pierce", "critical chance", "critical damage"
+    "chain jumps", "knockback", "pickup range", "movement speed", "experience", "luck", "maximum health", "health per second", "armor", "summons"
+    "affliction power", "chance to cast twice", "gold"
+]
+
+/// Boons change rules. One copy each.
+pub const BOONS: u64 = 18
+pub const BO_CRITICAL_MASS: u64 = 0
+pub const BO_CONTAGION: u64 = 1
+pub const BO_SHATTER: u64 = 2
+pub const BO_OVERLOAD: u64 = 3
+pub const BO_SLIPSTREAM: u64 = 4
+pub const BO_TRAIL: u64 = 5
+pub const BO_RETRIBUTION: u64 = 6
+pub const BO_BLOODPRICE: u64 = 7
+pub const BO_HARVEST: u64 = 8
+pub const BO_TITHE: u64 = 9
+pub const BO_HORIZON: u64 = 10
+pub const BO_TWINCAST: u64 = 11
+pub const BO_AVARICE: u64 = 12
+pub const BO_STILLNESS: u64 = 13
+pub const BO_PHOENIX: u64 = 14
+pub const BO_DREADHEART: u64 = 15
+pub const BO_COLOSSUS: u64 = 16
+pub const BO_STORMCALLER: u64 = 17
+pub const BOON_NAME: [str; 18] = [
+    "Critical Mass", "Contagion", "Shatterpoint", "Overload", "Slipstream", "Cinder Trail", "Retribution", "Blood Price", "Soul Harvest"
+    "Grave Tithe", "Event Horizon", "Twincast", "Avarice", "Stillness", "Phoenix Clause", "Dreadheart", "Colossus Bane", "Stormcaller"
+]
+pub const BOON_LINE: [str; 18] = [
+    "One kill in six explodes, and the explosion can kill."
+    "Afflicted enemies pass it on when they die."
+    "Frozen enemies burst into ice when they die."
+    "Critical hits throw a spark to nearby enemies."
+    "Deal up to 80% more damage the faster you move."
+    "Moving leaves burning ground behind you."
+    "Being hit releases a nova worth eight times the insult."
+    "Double damage. Half your health."
+    "Every 100 kills: +1% damage, forever."
+    "The dead sometimes get up on your side."
+    "Your explosions pull enemies inward."
+    "A quarter of your casts happen twice."
+    "Collecting experience fires a wisp."
+    "Stand still to grow: up to +70% area and damage."
+    "Die once. Nobody nearby survives it."
+    "+1% damage for every 15 enemies near you."
+    "Double damage to colossi, and they drop twice the reward."
+    "Every three seconds, lightning finds the strongest."
+]
+
+pub const HEROES: u64 = 8
+@derive(Copy)
+pub struct Hero {
+    start: u8
+    stat_a: u8
+    amount_a: f32
+    stat_b: u8
+    amount_b: f32
+    boon: u8
+    /// Ember price; 0 is free from the start.
+    price: u32
+}
+pub const HERO: [Hero; 8] = [
+    Hero { start: 13, stat_a: 15, amount_a: 30.0, stat_b: 17, amount_b: 2.0, boon: 255, price: 0u32 }
+    Hero { start: 1, stat_a: 3, amount_a: 0.2, stat_b: 19, amount_b: 0.5, boon: 255, price: 0u32 }
+    Hero { start: 28, stat_a: 18, amount_a: 1.0, stat_b: 15, amount_b: -20.0, boon: 255, price: 0u32 }
+    Hero { start: 8, stat_a: 9, amount_a: 2.0, stat_b: 12, amount_b: 0.1, boon: 255, price: 150u32 }
+    Hero { start: 16, stat_a: 16, amount_a: 1.5, stat_b: 3, amount_b: 0.15, boon: 255, price: 300u32 }
+    Hero { start: 24, stat_a: 4, amount_a: 0.4, stat_b: 21, amount_b: 0.5, boon: 255, price: 450u32 }
+    Hero { start: 22, stat_a: 5, amount_a: 0.3, stat_b: 11, amount_b: 1.0, boon: 10, price: 700u32 }
+    Hero { start: 26, stat_a: 14, amount_a: 0.5, stat_b: 0, amount_b: 0.1, boon: 12, price: 1000u32 }
+]
+pub const HERO_NAME: [str; 8] = ["Ilse Vane", "Orsolo Quill", "Maren Loam", "Tamsin Ferro", "Bramblewick", "Pim Tallow", "Commander Odell", "Goodwife Harrow"]
+pub const HERO_TITLE: [str; 8] = ["Knight Errant", "Disgraced Alchemist", "Gravekeeper", "Storm Mage", "Forest Guardian", "Clockmaker", "Dead Astronaut", "Supernatural Farmer"]
+pub const HERO_LINE: [str; 8] = [
+    "Swore an oath to a king who has since become a castle."
+    "Banned from four guilds and one province. The province is still smoking."
+    "Knows everyone in the cemetery by name. They know her too."
+    "Struck by lightning nine times. The tenth asked permission."
+    "Eleven hundred years old and tired of being climbed."
+    "Holds eleven patents. Has no friends. Has built several."
+    "Crashed in 1974. Has not been told he did not make it."
+    "The turnips started it."
+]

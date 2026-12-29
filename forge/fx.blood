@@ -1,0 +1,101 @@
+/// Projectiles, summons and pickups.
+namespace forge
+
+pub fn orb(mut k: Kit) { k.lit(0xffffff, 1.0); k.ball(v(0.0, 0.0, 0.0), 0.5, 0.5, 0.5, true) }
+pub fn shard(mut k: Kit) { k.lit(0xffffff, 0.8); k.limb(v(0.0, 0.0, 0.0), v(0.0, 0.0, 0.9), 0.2, 0.0, 5); k.limb(v(0.0, 0.0, 0.0), v(0.0, 0.0, -0.5), 0.2, 0.0, 5) }
+pub fn glaive(mut k: Kit) {
+    k.on(SPIN, v(0.0, 0.0, 0.0))
+    k.lit(0xffffff, 0.75)
+    for i in 0..3 {
+        let a = i.to_f32() * 2.0944
+        let p: bloodshot.V3 = v(std.f32.cos(a), 0.0, std.f32.sin(a))
+        let q: bloodshot.V3 = v(-p.z, 0.0, p.x)
+        k.fin([v(q.x * 0.12, 0.06, q.z * 0.12), v(p.x * 0.6 + q.x * 0.26, 0.02, p.z * 0.6 + q.z * 0.26), v(p.x + q.x * 0.02, 0.0, p.z + q.z * 0.02), v(p.x * 0.5 - q.x * 0.1, 0.02, p.z * 0.5 - q.z * 0.1), v(-q.x * 0.12, 0.06, -q.z * 0.12)])
+    }
+}
+pub fn wisp(mut k: Kit) {
+    k.lit(0xffffff, 0.9)
+    k.ball(v(0.0, 0.0, 0.0), 0.34, 0.36, 0.36, true)
+    k.spike(v(0.0, 0.0, -0.1), v(0.0, 0.1, -1.1), 0.3)
+    k.ink(0x05030a)
+    k.ball(v(-0.13, 0.04, 0.29), 0.08, 0.1, 0.06)
+    k.ball(v(0.13, 0.04, 0.29), 0.08, 0.1, 0.06)
+}
+pub fn saw(mut k: Kit) {
+    k.on(SPIN, v(0.0, 0.0, 0.0))
+    k.ink(0xb9bec6)
+    k.barrel(v(0.0, -0.05, 0.0), 0.1, 0.7, 0.7, 1.0, 14)
+    k.lit(0xffffff, 0.7)
+    for i in 0..10 { let a = i.to_f32() * 0.6283; k.fin([v(std.f32.cos(a) * 0.66, 0.0, std.f32.sin(a) * 0.66), v(std.f32.cos(a + 0.12) * 1.0, 0.0, std.f32.sin(a + 0.12) * 1.0), v(std.f32.cos(a + 0.45) * 0.66, 0.0, std.f32.sin(a + 0.45) * 0.66)]) }
+}
+pub fn star(mut k: Kit) {
+    k.on(SPIN, v(0.0, 0.0, 0.0))
+    k.lit(0xffffff, 1.0)
+    for i in 0..5 { let a = i.to_f32() * 1.2566; k.limb(v(0.0, 0.0, 0.0), v(std.f32.cos(a) * 0.8, std.f32.sin(a) * 0.8, 0.0), 0.24, 0.0, 4) }
+}
+pub fn hornet(mut k: Kit) {
+    k.lit(0xffffff, 0.7)
+    k.ball(v(0.0, 0.0, 0.0), 0.14, 0.14, 0.3)
+    k.spike(v(0.0, 0.0, -0.2), v(0.0, -0.04, -0.6), 0.09)
+    k.on(WING_L, v(-0.05, 0.1, 0.0))
+    k.fin([v(-0.05, 0.1, 0.1), v(-0.5, 0.3, 0.05), v(-0.45, 0.25, -0.2)])
+    k.on(WING_R, v(0.05, 0.1, 0.0))
+    k.fin([v(0.05, 0.1, 0.1), v(0.5, 0.3, 0.05), v(0.45, 0.25, -0.2)])
+}
+pub fn meteor(mut k: Kit) { k.lit(0xffffff, 0.45); k.rock(v(0.0, 0.0, 0.0), 0.9, 0.9, 0.9, 0.55); k.lit(0xffffff, 1.0); k.rock(v(0.0, -0.1, 0.0), 0.8, 0.8, 0.8, 0.7) }
+pub fn crescent(mut k: Kit) {
+    k.lit(0xffffff, 0.95)
+    let n: u64 = 10
+    for i in 0..n {
+        let a = -1.25 + 2.5 * i.to_f32() / n.to_f32()
+        let b = -1.25 + 2.5 * (i + 1).to_f32() / n.to_f32()
+        let ra = 0.45 * std.f32.cos(a * 1.2)
+        let rb = 0.45 * std.f32.cos(b * 1.2)
+        k.fin([v(std.f32.sin(a), 0.0, std.f32.cos(a) - 0.6), v(std.f32.sin(b), 0.0, std.f32.cos(b) - 0.6), v(std.f32.sin(b) * (1.0 - rb), 0.1, std.f32.cos(b) * (1.0 - rb) - 0.6), v(std.f32.sin(a) * (1.0 - ra), 0.1, std.f32.cos(a) * (1.0 - ra) - 0.6)])
+    }
+}
+pub fn sword_fx(mut k: Kit) { k.lit(0xffffff, 0.7); k.fin([v(-0.1, 0.0, -0.3), v(-0.09, 0.0, 0.8), v(0.0, 0.0, 1.15), v(0.09, 0.0, 0.8), v(0.1, 0.0, -0.3)]); k.ink(0x8a7a5a); k.block(v(0.0, 0.0, -0.32), 0.5, 0.07, 0.08); k.limb(v(0.0, 0.0, -0.35), v(0.0, 0.0, -0.7), 0.04, 0.04, 5) }
+pub fn drone(mut k: Kit) {
+    k.on(FLOAT, v(0.0, 0.0, 0.0))
+    k.ink(0xa88a55)
+    k.ball(v(0.0, 0.0, 0.0), 0.3, 0.22, 0.34, true)
+    k.lit(0x7fe8ff, 1.0)
+    k.ball(v(0.0, 0.0, 0.28), 0.12, 0.1, 0.08)
+    k.ink(0x3a332a)
+    k.limb(v(0.0, 0.2, 0.0), v(0.0, 0.42, 0.0), 0.04, 0.04, 5)
+    k.on(SPIN, v(0.0, 0.42, 0.0))
+    k.ink(0xd8c79a)
+    k.block(v(0.0, 0.44, 0.0), 1.1, 0.03, 0.1)
+    k.block(v(0.0, 0.44, 0.0), 0.1, 0.03, 1.1)
+}
+pub fn turret(mut k: Kit) {
+    k.ink(0x5a4a34)
+    for i in 0..3 { let a = i.to_f32() * 2.0944; k.limb(v(0.0, 0.7, 0.0), v(std.f32.cos(a) * 0.6, 0.0, std.f32.sin(a) * 0.6), 0.07, 0.05, 5) }
+    k.ink(0xa88a55)
+    k.barrel(v(0.0, 0.65, 0.0), 0.4, 0.3, 0.24, 1.0, 9)
+    k.ink(0x4a4a50)
+    k.limb(v(-0.12, 0.92, 0.1), v(-0.12, 0.96, 0.85), 0.07, 0.07, 6)
+    k.limb(v(0.12, 0.92, 0.1), v(0.12, 0.96, 0.85), 0.07, 0.07, 6)
+    k.lit(0xffb03a, 1.0)
+    k.ball(v(0.0, 1.1, 0.0), 0.11, 0.11, 0.11)
+}
+pub fn gem(mut k: Kit) { k.on(SPIN, v(0.0, 0.3, 0.0)); k.lit(0xffffff, 0.7); k.limb(v(0.0, 0.3, 0.0), v(0.0, 0.62, 0.0), 0.17, 0.0, 6); k.limb(v(0.0, 0.3, 0.0), v(0.0, 0.0, 0.0), 0.17, 0.0, 6) }
+pub fn coin(mut k: Kit) { k.on(SPIN, v(0.0, 0.3, 0.0)); k.lit(0xffffff, 0.5); k.m.push_mesh(bloodshot.Mesh3D.cylinder(0.24, 0.06, k.sides(10), true), rot(v(0.0, 0.3, 0.0), 1.5708, 0.0, 0.0)); k.seal() }
+pub fn heart(mut k: Kit) { k.on(SPIN, v(0.0, 0.4, 0.0)); k.lit(0xffffff, 0.8); k.ball(v(-0.12, 0.5, 0.0), 0.16, 0.16, 0.12); k.ball(v(0.12, 0.5, 0.0), 0.16, 0.16, 0.12); k.limb(v(0.0, 0.46, 0.0), v(0.0, 0.12, 0.0), 0.24, 0.0, 6) }
+pub fn magnet(mut k: Kit) { k.on(SPIN, v(0.0, 0.5, 0.0)); k.lit(0xffffff, 0.8); k.hoop(rot(v(0.0, 0.5, 0.0), 1.5708, 0.0, 0.0), 0.3, 0.09, 12); k.ball(v(0.0, 0.5, 0.0), 0.12, 0.12, 0.12) }
+/// Open funnel for tornadoes; the shader scrolls it.
+pub fn funnel(mut k: Kit) {
+    k.on(SPIN, v(0.0, 0.0, 0.0))
+    k.lit(0xffffff, 1.0)
+    for j in 0..3 {
+        for i in 0..8 {
+            let a = i.to_f32() * 0.785 + j.to_f32() * 0.4
+            let b = a + 0.62
+            let y0 = j.to_f32() * 1.5
+            let y1 = y0 + 1.35
+            let r0 = 0.25 + y0 * 0.32
+            let r1 = 0.25 + y1 * 0.34
+            k.fin([v(std.f32.cos(a) * r0, y0, std.f32.sin(a) * r0), v(std.f32.cos(b) * r0, y0 + 0.2, std.f32.sin(b) * r0), v(std.f32.cos(b + 0.4) * r1, y1, std.f32.sin(b + 0.4) * r1), v(std.f32.cos(a + 0.4) * r1, y1 - 0.2, std.f32.sin(a + 0.4) * r1)])
+        }
+    }
+}

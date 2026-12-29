@@ -1,0 +1,27 @@
+// Walks through every screen of the real game in headless Chrome and saves pictures. node tools/tour.mjs outdir
+import { open } from './browser.mjs'
+import fs from 'node:fs'
+const out = process.argv[2] ?? '/tmp/tour'; fs.mkdirSync(out, { recursive: true })
+const p = await open('/play/', { width: 1600, height: 900 }), wait = (ms) => new Promise((r) => setTimeout(r, ms)), shot = (n) => p.shot(`${out}/${n}.jpg`)
+const click = (sel) => p.eval(`(()=>{const b=document.querySelector(${JSON.stringify(sel)});if(!b)throw Error('missing '+${JSON.stringify(sel)});b.click()})()`)
+let n = 0; const step = async (name, f) => { try { await f(); await wait(450); await shot(String(n++).padStart(2, '0') + '-' + name) } catch (e) { console.log('FAIL', name, String(e.message).slice(0, 300)) } }
+await p.until('window.ready', 30000)
+await step('title', () => wait(1500))
+await step('heroes', () => click('[data-do=heroes]')); await step('refuge', () => p.eval('game.save.embers=600;game.ui.refuge()')); await step('built', () => click('[data-do=build]'))
+await step('codex', () => p.eval('game.ui.codex("fusions")')); await step('bestiary', () => p.eval('game.ui.codex("bestiary")')); await step('feats', () => p.eval('game.ui.feats()')); await step('settings', () => p.eval('game.ui.settings()'))
+await step('start', async () => { await p.eval('game.play()'); await wait(1800) })
+await step('walking', async () => { await p.key('KeyW'); await wait(2500); await p.key('KeyW', false) })
+await step('offer', async () => { await p.eval('game.sim.do(13,0,60)'); await p.until('game.state==="offer"', 60000); await wait(400) })
+await step('chosen', async () => { await p.key('Digit1'); await p.key('Digit1', false); await p.until('game.state==="play"', 3000) })
+await step('pause', async () => { await p.key('Escape'); await p.key('Escape', false); await p.until('game.state==="pause"', 3000) })
+await step('resumed', async () => { await wait(300); await p.key('Escape'); await p.key('Escape', false); await p.until('game.state==="play"', 3000) })
+await step('map', async () => { await p.key('KeyM'); await p.key('KeyM', false); await p.until('game.ui.name==="map"', 3000) })
+await p.eval('game.resume()')
+await step('fusion', async () => { await p.eval('(()=>{const s=game.sim;s.do(5,0,8);s.do(5,1,8);s.do(5,7,5);s.do(10,0,9);s.do(13,0,999)})()'); await wait(6000) })
+await p.eval('game.state==="offer"&&game.offerVerb(3)')
+await step('boss', async () => { await p.eval('game.sim.do(8,28)'); await wait(3000); await p.eval('game.state==="offer"&&game.offerVerb(3)') })
+await step('death', async () => { await p.eval('game.sim.do(13,0,0.001);window.iv=setInterval(()=>{if(game.state==="offer")game.offerVerb(3);if(game.h[5]<1000)game.sim.do(10,0,17)},300)'); await p.until('game.state==="over"', 60000); await p.eval('clearInterval(iv)') })
+await step('again', async () => { await click('[data-do=again]'); await wait(1500) })
+await step('sandbox', async () => { await p.eval('game.mode=5;game.play()'); await wait(1500) })
+await step('home', async () => { await p.eval('game.toTitle()'); await wait(1500) })
+console.log('save', await p.eval('JSON.stringify(game.save).slice(0,600)')); console.log([...new Set(p.logs)].slice(0, 15).join('\n').slice(0, 3000)); await p.close()

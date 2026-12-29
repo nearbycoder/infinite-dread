@@ -1,0 +1,85 @@
+/// The bestiary. Row order matches the creature pack written by forge/main.blood.
+namespace dread
+
+pub const CREATURES: u64 = 34
+pub const FIRST_BOSS: u64 = 26
+
+pub const M_CHASE: u8 = 0
+pub const M_WEAVE: u8 = 1
+pub const M_CHARGE: u8 = 2
+pub const M_SHOOT: u8 = 3
+pub const M_CIRCLE: u8 = 4
+pub const M_LEAP: u8 = 5
+pub const M_BURST: u8 = 6
+
+@derive(Copy)
+pub struct Creature {
+    hp: f32
+    speed: f32
+    dmg: f32
+    r: f32
+    mass: f32
+    xp: f32
+    move_kind: u8
+    /// Leg cadence for the vertex animator.
+    gait: f32
+    /// Height for damage numbers and hit sparks.
+    tall: f32
+}
+
+pub const CREATURE: [Creature; 34] = [
+    Creature { hp: 9.0, speed: 3.3, dmg: 5.0, r: 0.45, mass: 1.0, xp: 1.0, move_kind: 0, gait: 7.0, tall: 1.6 }
+    Creature { hp: 8.0, speed: 3.0, dmg: 6.0, r: 0.45, mass: 0.9, xp: 2.0, move_kind: 3, gait: 5.0, tall: 1.6 }
+    Creature { hp: 60.0, speed: 2.5, dmg: 13.0, r: 0.6, mass: 3.2, xp: 5.0, move_kind: 0, gait: 5.0, tall: 1.9 }
+    Creature { hp: 14.0, speed: 4.6, dmg: 6.0, r: 0.6, mass: 1.2, xp: 1.6, move_kind: 5, gait: 10.0, tall: 0.8 }
+    Creature { hp: 170.0, speed: 2.3, dmg: 20.0, r: 1.05, mass: 9.0, xp: 12.0, move_kind: 0, gait: 3.6, tall: 2.6 }
+    Creature { hp: 7.0, speed: 5.4, dmg: 4.0, r: 0.35, mass: 0.6, xp: 1.0, move_kind: 1, gait: 12.0, tall: 1.0 }
+    Creature { hp: 80.0, speed: 4.0, dmg: 17.0, r: 0.9, mass: 5.0, xp: 7.0, move_kind: 2, gait: 6.5, tall: 1.6 }
+    Creature { hp: 11.0, speed: 3.6, dmg: 7.0, r: 0.45, mass: 0.5, xp: 1.8, move_kind: 6, gait: 3.0, tall: 1.4 }
+    Creature { hp: 16.0, speed: 6.0, dmg: 7.0, r: 0.6, mass: 0.9, xp: 2.4, move_kind: 4, gait: 9.0, tall: 1.9 }
+    Creature { hp: 260.0, speed: 2.4, dmg: 25.0, r: 1.15, mass: 12.0, xp: 18.0, move_kind: 0, gait: 3.4, tall: 2.9 }
+    Creature { hp: 15.0, speed: 6.4, dmg: 7.0, r: 0.55, mass: 1.2, xp: 1.8, move_kind: 5, gait: 11.0, tall: 1.0 }
+    Creature { hp: 140.0, speed: 3.6, dmg: 19.0, r: 1.0, mass: 8.0, xp: 10.0, move_kind: 2, gait: 5.0, tall: 1.8 }
+    Creature { hp: 4.5, speed: 4.7, dmg: 3.0, r: 0.35, mass: 0.4, xp: 0.7, move_kind: 1, gait: 15.0, tall: 0.4 }
+    Creature { hp: 42.0, speed: 3.9, dmg: 10.0, r: 0.85, mass: 2.2, xp: 4.0, move_kind: 3, gait: 9.0, tall: 1.2 }
+    Creature { hp: 30.0, speed: 4.2, dmg: 9.0, r: 0.6, mass: 2.0, xp: 2.6, move_kind: 1, gait: 6.0, tall: 0.8 }
+    Creature { hp: 12.0, speed: 3.0, dmg: 9.0, r: 0.45, mass: 0.7, xp: 1.6, move_kind: 6, gait: 8.0, tall: 1.0 }
+    Creature { hp: 75.0, speed: 3.1, dmg: 14.0, r: 0.75, mass: 6.0, xp: 6.0, move_kind: 5, gait: 5.0, tall: 1.8 }
+    Creature { hp: 18.0, speed: 3.8, dmg: 7.0, r: 0.5, mass: 1.0, xp: 2.0, move_kind: 4, gait: 2.0, tall: 1.3 }
+    Creature { hp: 36.0, speed: 3.2, dmg: 9.0, r: 0.55, mass: 1.4, xp: 4.2, move_kind: 3, gait: 2.0, tall: 1.6 }
+    Creature { hp: 48.0, speed: 3.4, dmg: 11.0, r: 0.6, mass: 3.0, xp: 4.0, move_kind: 0, gait: 7.5, tall: 1.5 }
+    Creature { hp: 17.0, speed: 4.4, dmg: 7.0, r: 0.45, mass: 0.7, xp: 1.9, move_kind: 1, gait: 4.0, tall: 1.1 }
+    Creature { hp: 95.0, speed: 3.0, dmg: 16.0, r: 0.75, mass: 4.0, xp: 8.0, move_kind: 0, gait: 4.5, tall: 2.2 }
+    Creature { hp: 30.0, speed: 4.8, dmg: 9.0, r: 0.55, mass: 1.6, xp: 3.0, move_kind: 4, gait: 2.0, tall: 1.3 }
+    Creature { hp: 32.0, speed: 3.6, dmg: 9.0, r: 0.5, mass: 1.6, xp: 2.8, move_kind: 0, gait: 6.0, tall: 1.8 }
+    Creature { hp: 26.0, speed: 2.8, dmg: 9.0, r: 0.5, mass: 1.6, xp: 1.8, move_kind: 0, gait: 5.0, tall: 1.7 }
+    Creature { hp: 20.0, speed: 3.1, dmg: 9.0, r: 0.45, mass: 1.0, xp: 2.4, move_kind: 3, gait: 5.0, tall: 1.8 }
+    Creature { hp: 2600.0, speed: 4.4, dmg: 34.0, r: 13.0, mass: 9999.0, xp: 0.0, move_kind: 0, gait: 1.5, tall: 34.0 }
+    Creature { hp: 2400.0, speed: 6.0, dmg: 32.0, r: 11.0, mass: 9999.0, xp: 0.0, move_kind: 0, gait: 2.6, tall: 24.0 }
+    Creature { hp: 2500.0, speed: 7.0, dmg: 36.0, r: 8.0, mass: 9999.0, xp: 0.0, move_kind: 0, gait: 1.6, tall: 16.0 }
+    Creature { hp: 3000.0, speed: 4.8, dmg: 40.0, r: 8.0, mass: 9999.0, xp: 0.0, move_kind: 0, gait: 1.5, tall: 30.0 }
+    Creature { hp: 2900.0, speed: 6.2, dmg: 36.0, r: 11.0, mass: 9999.0, xp: 0.0, move_kind: 0, gait: 1.8, tall: 26.0 }
+    Creature { hp: 3000.0, speed: 4.6, dmg: 38.0, r: 13.0, mass: 9999.0, xp: 0.0, move_kind: 0, gait: 1.8, tall: 34.0 }
+    Creature { hp: 2700.0, speed: 4.8, dmg: 34.0, r: 8.0, mass: 9999.0, xp: 0.0, move_kind: 0, gait: 1.5, tall: 32.0 }
+    Creature { hp: 3200.0, speed: 5.2, dmg: 38.0, r: 11.0, mass: 9999.0, xp: 0.0, move_kind: 0, gait: 1.0, tall: 32.0 }
+]
+
+pub const CREATURE_NAME: [str; 34] = [
+    "Husk", "Gravebow", "Tomb Warden", "Crawler", "Bone Brute", "Imp", "Hornback", "Ember Wisp", "Ash Fiend", "Infernal"
+    "Direwolf", "Rotbear", "Chitter", "Widow", "Gorgeworm", "Sporeling", "Gargoyle", "Shardling", "Sentinel", "Cogwork"
+    "Voidling", "Starspawn", "Anomaly", "Frost Revenant", "Drowned", "Crimson Cantor"
+    "The Ossuary", "Mother Hollow", "Vharuun, the Underdune", "Cindergaunt", "Rimewyrm", "The Choir of Teeth", "The Tidebell", "The Lidless"
+]
+pub const CREATURE_LINE: [str; 34] = [
+    "Was somebody. Is now most of somebody.", "Misses on purpose the first time.", "Still guarding a door that burned down."
+    "Too many hands and all of them hungry.", "Assembled by committee.", "Bites first, giggles after.", "Points itself at you and stops thinking."
+    "Wants a hug. Do not hug it.", "Circles until you look tired.", "Its heart is a furnace and the door is open."
+    "The pack has no leader. It has an appetite.", "The mushrooms are driving.", "One is a pest. You will not see one."
+    "Reads vibrations. You are very loud.", "Mostly throat.", "Bursts when upset. Always upset.", "Sits perfectly still until it does not."
+    "Sings one note, a very sharp one.", "Keeps a record of everything you did.", "Built to turn a crank. The crank is gone."
+    "A hole with opinions.", "It has seen the end of the sky and was unimpressed.", "Geometry having a bad day.", "Cold enough to remember you with."
+    "Rose with the tide, stayed for the company.", "Holds the high note while others do the killing."
+    "A keep that got up and left. It is looking for its king.", "Carries the village she ate. The lights are still on."
+    "The dunes move because he does.", "Buried burning, woke angry.", "A mountain that remembered it was a dragon."
+    "The doors are open. That is its mouth.", "Rings once for every ship. It has not stopped.", "It has never blinked. You would have felt it."
+]

@@ -1,0 +1,339 @@
+/// The world: one owned value, structure-of-arrays inside, no globals, no hidden allocation once
+/// it is running. Every pool is allocated up front and recycled.
+namespace dread
+
+pub const FOE_MAX: u64 = 24576
+pub const SHOT_MAX: u64 = 6000
+pub const DART_MAX: u64 = 1500
+pub const AREA_MAX: u64 = 400
+pub const GEM_MAX: u64 = 5000
+pub const PET_MAX: u64 = 420
+pub const BOSS_MAX: u64 = 6
+pub const HORDES: u64 = 56
+pub const CHUNKS: u64 = 256
+pub const CHUNK_PROPS: u64 = 56
+pub const GRID: u64 = 256
+/// Triggered casts pause for the rest of a step after this many hits.
+pub const HIT_MAX: u32 = 6000
+pub const SLOTS: u64 = 6
+/// Damage bookkeeping slot for boons and other untitled violence.
+pub const LOOSE: u64 = 6
+
+/// Close-range enemies: dense arrays, removed by swapping in the last one.
+pub struct Foes {
+    n: u64
+    x: Vec<f32>
+    y: Vec<f32>
+    z: Vec<f32>
+    vx: Vec<f32>
+    vz: Vec<f32>
+    /// Knockback velocity, decays quickly.
+    kx: Vec<f32>
+    kz: Vec<f32>
+    yaw: Vec<f32>
+    hp: Vec<f32>
+    kind: Vec<u8>
+    /// 0 common, 1 elite, 2 champion.
+    rank: Vec<u8>
+    flash: Vec<f32>
+    atk: Vec<f32>
+    /// Negative while clawing out of the ground.
+    rise: Vec<f32>
+    burn: Vec<f32>
+    chill: Vec<f32>
+    frozen: Vec<f32>
+    toxin: Vec<f32>
+    shock: Vec<f32>
+    seed: Vec<f32>
+    /// Who gets credit for damage over time.
+    owner: Vec<u8>
+}
+
+pub struct Shots {
+    n: u64
+    x: Vec<f32>
+    y: Vec<f32>
+    z: Vec<f32>
+    vx: Vec<f32>
+    vz: Vec<f32>
+    r: Vec<f32>
+    dmg: Vec<f32>
+    life: Vec<f32>
+    age: Vec<f32>
+    pierce: Vec<i32>
+    slot: Vec<u8>
+    ab: Vec<u8>
+    gen: Vec<u8>
+    last: Vec<u32>
+    tick: Vec<f32>
+}
+
+pub struct Darts { n: u64, x: Vec<f32>, y: Vec<f32>, z: Vec<f32>, vx: Vec<f32>, vz: Vec<f32>, dmg: Vec<f32>, life: Vec<f32>, r: Vec<f32>, tint: Vec<f32> }
+
+pub const A_NOVA: u8 = 0
+pub const A_ZONE: u8 = 1
+pub const A_VORTEX: u8 = 2
+pub const A_STRIKE: u8 = 3
+pub const A_BEAM: u8 = 4
+/// Hostile: telegraphed blow against the player.
+pub const A_DOOM: u8 = 5
+/// Decoration: a fading ground mark.
+pub const A_MARK: u8 = 6
+
+@derive(Copy)
+pub struct Zone {
+    kind: u8
+    x: f32
+    z: f32
+    vx: f32
+    vz: f32
+    r: f32
+    /// Front speed for novas, angle for beams, pull for vortices.
+    q: f32
+    t: f32
+    life: f32
+    tick: f32
+    dmg: f32
+    src: Src
+    tint: f32
+}
+
+/// Where a hit came from: ability slot, ability id, and how many triggers deep.
+@derive(Copy)
+pub struct Src { slot: u8, ab: u8, gen: u8, dmg: f32 }
+
+pub struct Gems { n: u64, x: Vec<f32>, y: Vec<f32>, z: Vec<f32>, val: Vec<f32>, kind: Vec<u8>, pull: Vec<f32> }
+pub const G_XP: u8 = 0
+pub const G_GOLD: u8 = 1
+pub const G_HEART: u8 = 2
+pub const G_MAGNET: u8 = 3
+pub const G_CHEST: u8 = 4
+
+@derive(Copy)
+pub struct Pet { x: f32, z: f32, y: f32, vx: f32, vz: f32, yaw: f32, cd: f32, life: f32, slot: u8, ab: u8, seed: f32, t: f32 }
+
+@derive(Copy)
+pub struct Boss { kind: u8, x: f32, y: f32, z: f32, yaw: f32, hp: f32, max: f32, r: f32, t: f32, cd: f32, move_id: u8, move_t: f32, ang: f32, flash: f32, tick: f32, burn: f32, awake: bool, dead: f32 }
+
+@derive(Copy)
+pub struct Slot { ab: u8, lvl: u32, cd: f32, ang: f32, tick: f32, dealt: f64, kills: u32, born: f32 }
+
+/// A horde too far away to simulate: a position, a headcount and somewhere to be.
+@derive(Copy)
+pub struct Horde { x: f32, z: f32, tx: f32, tz: f32, count: f32, foe: u8, speed: f32, seed: u32, march: bool }
+
+@derive(Copy)
+pub struct Place { kind: u8, x: f32, y: f32, z: f32, flat: f32, paved: f32, zone_id: u8, used: bool, hold: f32, seen: bool, cd: f32 }
+
+@derive(Copy)
+pub struct Prop { mesh: u16, x: f32, y: f32, z: f32, yaw: f32, scale: f32, r: f32 }
+
+pub const O_NONE: u8 = 0
+pub const O_NEW: u8 = 1
+pub const O_LEVEL: u8 = 2
+pub const O_STAT: u8 = 3
+pub const O_BOON: u8 = 4
+pub const O_FUSE: u8 = 5
+pub const O_GOLD: u8 = 6
+@derive(Copy)
+pub struct Offer { kind: u8, id: u8, rarity: u8, amount: f32 }
+
+@derive(Copy)
+pub struct Player {
+    x: f32
+    y: f32
+    z: f32
+    vx: f32
+    vy: f32
+    vz: f32
+    yaw: f32
+    hp: f32
+    air: bool
+    jumps: u8
+    dash_cd: f32
+    dash_t: f32
+    guard: f32
+    hurt: f32
+    still: f32
+    stride: f32
+    trail: f32
+    gait: f32
+    alive: bool
+}
+
+@derive(Copy)
+pub struct Input { mx: f32, mz: f32, ax: f32, az: f32, aim: bool, jump: bool, dash: bool, glide: bool }
+
+pub struct World {
+    seed: u32
+    rng: u32
+    hero: u8
+    mode: u8
+    time: f32
+    dt: f32
+    tick: u64
+    p: Player
+    in_: Input
+    foes: Foes
+    shots: Shots
+    darts: Darts
+    zones: Vec<Zone>
+    gems: Gems
+    pets: Vec<Pet>
+    bosses: Vec<Boss>
+    hordes: Vec<Horde>
+    slots: Vec<Slot>
+    stats: Vec<f32>
+    boons: Vec<bool>
+    banned: Vec<bool>
+    /// Fusions seen on this profile: the first discovery of each one pays embers.
+    known: Vec<bool>
+    // Spatial hash, rebuilt every step.
+    cell_of: Vec<u32>
+    cell_at: Vec<u32>
+    cell_items: Vec<u32>
+    // Ground caches.
+    field: Vec<f32>
+    field_tag: Vec<i64>
+    far: Vec<f32>
+    // Places and props.
+    places: Vec<Place>
+    place_map: Vec<u16>
+    fixed: Vec<Prop>
+    props: Vec<Prop>
+    chunk_n: Vec<u8>
+    chunk_tag: Vec<i64>
+    solid: Vec<u16>
+    // Progression.
+    level: u32
+    xp: f32
+    /// Experience earned this step without a pickup.
+    soul: f32
+    need: f32
+    pending: u32
+    offers: Vec<Offer>
+    offer_kind: u8
+    rerolls: u32
+    banishes: u32
+    gold: f32
+    embers: f32
+    kills: u64
+    dealt: f64
+    peak: u64
+    kill_rate: f32
+    slain: u32
+    fused: u32
+    visited: Vec<bool>
+    zone_id: u64
+    here: Blend
+    phoenix_used: bool
+    harvest: u64
+    // Director.
+    spawn_acc: f32
+    heat: f32
+    event: u8
+    event_t: f32
+    event_next: f32
+    boss_next: f32
+    storm_t: f32
+    /// Population asked for by the title screen or the sandbox; 0 leaves it to the Dread.
+    wish: f32
+    ex: f32
+    ez: f32
+    /// Hits landed this step; triggers wait for the next one past `HIT_MAX`.
+    hits: u32
+    sub_budget: i32
+    fx_budget: i32
+    // Outboxes, drained by the host every frame.
+    fx: Vec<f32>
+    arcs: Vec<f32>
+    lights: Vec<f32>
+    numbers: Vec<f32>
+    notes: Vec<f32>
+    sfx: Vec<u32>
+    shake: f32
+    timeline: Vec<f32>
+    sample_t: f32
+    refuge: u32
+}
+
+priv fn f0(n: u64) -> Vec<f32> { Vec.filled(n, 0.0) }
+priv fn b0(n: u64) -> Vec<u8> { Vec.filled(n, 0u8) }
+
+pub fn World.blank(seed: u32, hero: u8, mode: u8) -> World {
+    let w = World {
+        seed: seed, rng: seed ^ 0x9e3779b9u32, hero: hero, mode: mode, time: 0.0, dt: 0.016, tick: 0
+        p: Player { x: 6.0, y: 20.0, z: 14.0, vx: 0.0, vy: 0.0, vz: 0.0, yaw: 0.0, hp: 100.0, air: false, jumps: 0, dash_cd: 0.0, dash_t: 0.0, guard: 2.0, hurt: 0.0, still: 0.0, stride: 0.0, trail: 0.0, gait: 0.0, alive: true }
+        in_: Input { mx: 0.0, mz: 0.0, ax: 0.0, az: 1.0, aim: false, jump: false, dash: false, glide: false }
+        foes: Foes { n: 0, x: f0(FOE_MAX), y: f0(FOE_MAX), z: f0(FOE_MAX), vx: f0(FOE_MAX), vz: f0(FOE_MAX), kx: f0(FOE_MAX), kz: f0(FOE_MAX), yaw: f0(FOE_MAX), hp: f0(FOE_MAX), kind: b0(FOE_MAX), rank: b0(FOE_MAX), flash: f0(FOE_MAX), atk: f0(FOE_MAX), rise: f0(FOE_MAX), burn: f0(FOE_MAX), chill: f0(FOE_MAX), frozen: f0(FOE_MAX), toxin: f0(FOE_MAX), shock: f0(FOE_MAX), seed: f0(FOE_MAX), owner: b0(FOE_MAX) }
+        shots: Shots { n: 0, x: f0(SHOT_MAX), y: f0(SHOT_MAX), z: f0(SHOT_MAX), vx: f0(SHOT_MAX), vz: f0(SHOT_MAX), r: f0(SHOT_MAX), dmg: f0(SHOT_MAX), life: f0(SHOT_MAX), age: f0(SHOT_MAX), pierce: Vec.filled(SHOT_MAX, 0i32), slot: b0(SHOT_MAX), ab: b0(SHOT_MAX), gen: b0(SHOT_MAX), last: Vec.filled(SHOT_MAX, 0u32), tick: f0(SHOT_MAX) }
+        darts: Darts { n: 0, x: f0(DART_MAX), y: f0(DART_MAX), z: f0(DART_MAX), vx: f0(DART_MAX), vz: f0(DART_MAX), dmg: f0(DART_MAX), life: f0(DART_MAX), r: f0(DART_MAX), tint: f0(DART_MAX) }
+        zones: Vec.with_capacity(AREA_MAX)
+        gems: Gems { n: 0, x: f0(GEM_MAX), y: f0(GEM_MAX), z: f0(GEM_MAX), val: f0(GEM_MAX), kind: b0(GEM_MAX), pull: f0(GEM_MAX) }
+        pets: Vec.with_capacity(PET_MAX), bosses: Vec.with_capacity(BOSS_MAX), hordes: Vec.with_capacity(HORDES)
+        slots: Vec.with_capacity(8), stats: f0(STATS), boons: Vec.filled(BOONS, false), banned: Vec.filled(BASE_ABILITIES, false), known: Vec.filled(NAMED_ABILITIES, false)
+        cell_of: Vec.filled(FOE_MAX, 0u32), cell_at: Vec.filled(GRID * GRID + 1, 0u32), cell_items: Vec.filled(FOE_MAX, 0u32)
+        field: f0(FIELD * FIELD), field_tag: Vec.filled(TILES * TILES, -1i64), far: f0(FIELD * FIELD)
+        places: [], place_map: Vec.filled(64 * 64 * 4, 0u16), fixed: []
+        props: Vec.filled(CHUNKS * CHUNK_PROPS, Prop { mesh: 0u16, x: 0.0, y: 0.0, z: 0.0, yaw: 0.0, scale: 1.0, r: 0.0 })
+        chunk_n: b0(CHUNKS), chunk_tag: Vec.filled(CHUNKS, -1i64), solid: Vec.filled(GRID * GRID, 0u16)
+        level: 1u32, xp: 0.0, soul: 0.0, need: 5.0, pending: 0u32, offers: [], offer_kind: 0u8, rerolls: 2u32, banishes: 1u32
+        gold: 0.0, embers: 0.0, kills: 0, dealt: 0.0, peak: 0, kill_rate: 0.0, slain: 0u32, fused: 0u32
+        visited: Vec.filled(REGIONS, false), zone_id: 0, here: Blend { w: [0.0; 10], top: 0 }, phoenix_used: false, harvest: 0
+        spawn_acc: 0.0, heat: 0.0, event: 0u8, event_t: 0.0, event_next: 70.0, boss_next: 270.0, storm_t: 0.0, wish: 0.0, ex: 0.0, ez: 0.0, hits: 0u32, sub_budget: 0i32, fx_budget: 0i32
+        fx: [], arcs: [], lights: [], numbers: [], notes: [], sfx: Vec.filled(24, 0u32), shake: 0.0, timeline: [], sample_t: 0.0, refuge: 0u32
+    }
+    for i in 0..STATS { w.stats[i] = STAT_BASE[i] }
+    w
+}
+
+@overflow(wrap)
+@inline
+pub fn World.rnd(mut w: World) -> f32 {
+    let s = w.rng
+    s = s ^ (s << 13u32)
+    s = s ^ (s >> 17u32)
+    s = s ^ (s << 5u32)
+    w.rng = s
+    (s >> 8u32).to_f32() * 0.000000059604645
+}
+@inline
+pub fn World.span(mut w: World, a: f32, b: f32) -> f32 { a + (b - a) * w.rnd() }
+pub fn World.dice(mut w: World, n: u64) -> u64 { std.num.min((w.rnd() * n.to_f32()).to_u64(), n - 1) }
+
+/// Particle burst. Kinds: 0 glow, 1 streak, 2 smoke, 3 ember, 4 chunk.
+pub fn World.burst(mut w: World, x: f32, y: f32, z: f32, count: f32, kind: f32, tint: f32, spread: f32, size: f32, life: f32, up: f32) {
+    if w.fx_budget <= 0i32 { return }
+    w.fx_budget -= 1i32
+    let v: [f32; 12] = [x, y, z, count, kind, tint, spread, size, life, up, w.rnd(), 0.0]
+    for q in v { w.fx.push(q) }
+}
+/// Ribbon from a to b. Kinds: 0 lightning, 1 beam, 2 tether.
+pub fn World.arc(mut w: World, ax: f32, ay: f32, az: f32, bx: f32, by: f32, bz: f32, wide: f32, kind: f32, tint: f32, life: f32) {
+    if w.arcs.len() > 12000 { return }
+    let v: [f32; 12] = [ax, ay, az, wide, bx, by, bz, kind, tint, life, w.rnd(), 0.0]
+    for q in v { w.arcs.push(q) }
+}
+pub fn World.light(mut w: World, x: f32, z: f32, r: f32, power: f32, tint: f32) {
+    if w.lights.len() > 8000 { return }
+    w.lights.push(x)
+    w.lights.push(z)
+    w.lights.push(r)
+    w.lights.push(power)
+    w.lights.push(tint)
+    w.lights.push(0.0)
+}
+/// Tell the interface something happened: code and two arguments (web/src/ui.js `NOTES`).
+pub fn World.note(mut w: World, code: f32, a: f32, b: f32) {
+    if w.notes.len() > 180 { return }
+    w.notes.push(code)
+    w.notes.push(a)
+    w.notes.push(b)
+}
+@inline
+pub fn World.sound(mut w: World, id: u64) { w.sfx[id] += 1u32 }
+
+/// Remove by moving the last element into the hole. Out of range is a no-op.
+pub fn evict<T>(mut v: Vec<T>, i: u64) {
+    let _ = try { let _ = v.swap_remove(i)?; true } catch { NotFound {} => false }
+}

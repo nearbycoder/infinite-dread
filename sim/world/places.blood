@@ -1,0 +1,335 @@
+/// Places worth walking to, and the scenery between them. Places are fixed for a world seed; scenery
+/// is scattered per 64 m chunk from a hash, so nothing about it is ever saved or sent.
+namespace dread
+
+pub const P_REFUGE: u8 = 0
+pub const P_WAYSTONE: u8 = 1
+pub const P_SHRINE: u8 = 2
+pub const P_CHEST: u8 = 3
+pub const P_RIFT: u8 = 4
+pub const P_LAIR: u8 = 5
+pub const P_MERCHANT: u8 = 6
+pub const P_VILLAGE: u8 = 7
+pub const P_CASTLE: u8 = 8
+pub const P_GRAVES: u8 = 9
+pub const P_BONES: u8 = 10
+
+pub const CHUNK: f32 = 64.0
+
+/// Collision radius per prop; 0 lets you walk through it.
+const PROP_R: [f32; 39] = [
+    0.6, 0.6, 0.5, 2.4, 0.5, 0.7, 0.0, 1.3, 1.9, 1.4, 1.4, 0.9, 0.0, 3.4, 0.4, 0.3, 0.8, 1.3, 1.7, 0.0
+    2.9, 2.4, 3.8, 4.9, 12.0, 1.3, 1.2, 0.0, 0.6, 0.0, 0.25, 0.0, 1.5, 3.4, 0.8, 0.0, 0.0, 1.6, 1.6
+]
+
+@inline
+pub fn place_cell(x: f32, z: f32) -> u64 {
+    let i = std.f32.clamp((x + HALF_WORLD) / CHUNK, 0.0, 63.0).to_u64()
+    let j = std.f32.clamp((z + HALF_WORLD) / CHUNK, 0.0, 63.0).to_u64()
+    j * 64 + i
+}
+
+priv fn World.found(mut w: World, kind: u8, x: f32, z: f32, flat: f32, paved: f32) {
+    let b = blend_at(x, z, w.seed)
+    let y = wild_height(x, z, b, w.seed)
+    if flat > 0.0 { y = std.f32.max(y, SEA + 1.6) }
+    w.places.push(Place { kind: kind, x: x, y: y, z: z, flat: flat, paved: paved, zone_id: b.top.to_u8(), used: false, hold: 0.0, seen: kind == P_REFUGE, cd: 0.0 })
+    if flat <= 0.0 { return }
+    let id = w.places.len().to_u16()
+    let r = flat * 1.3
+    let i0 = std.f32.clamp((x - r + HALF_WORLD) / CHUNK, 0.0, 63.0).to_u64()
+    let i1 = std.f32.clamp((x + r + HALF_WORLD) / CHUNK, 0.0, 63.0).to_u64()
+    let j0 = std.f32.clamp((z - r + HALF_WORLD) / CHUNK, 0.0, 63.0).to_u64()
+    let j1 = std.f32.clamp((z + r + HALF_WORLD) / CHUNK, 0.0, 63.0).to_u64()
+    for j in j0..j1 + 1 {
+        for i in i0..i1 + 1 {
+            for k in 0..4 {
+                let at = (j * 64 + i) * 4 + k
+                if w.place_map[at] == 0u16 { w.place_map[at] = id; break }
+            }
+        }
+    }
+}
+
+priv fn World.set(mut w: World, mesh: u64, x: f32, z: f32, yaw: f32, scale: f32) {
+    let y = w.sample(x, z).0.h
+    w.fixed.push(Prop { mesh: mesh.to_u16(), x: x, y: y, z: z, yaw: yaw, scale: scale, r: PROP_R[mesh] * scale })
+}
+
+/// Lay out the whole map. Hand-placed first, then dart throwing until the land is full enough.
+pub fn World.settle(mut w: World) {
+    w.found(P_REFUGE, 0.0, 0.0, 36.0, 0.85)
+    w.found(P_CASTLE, 175.0, -205.0, 46.0, 0.6)
+    w.found(P_SHRINE, -62.0, 58.0, 9.0, 0.7)
+    w.found(P_CHEST, 58.0, 44.0, 0.0, 0.0)
+    w.found(P_GRAVES, 74.0, -66.0, 20.0, 0.1)
+    w.found(P_MERCHANT, -84.0, -40.0, 8.0, 0.6)
+    w.found(P_WAYSTONE, -120.0, 118.0, 10.0, 0.8)
+    for i in 1..REGIONS {
+        let q = REGION[i]
+        w.found(P_WAYSTONE, q.x * 0.9, q.z * 0.9, 12.0, 0.8)
+        if q.boss != 255u8 { w.found(P_LAIR, q.x * 1.08 + 60.0, q.z * 1.08 - 40.0, 34.0, 0.25) }
+    }
+    w.found(P_LAIR, 330.0, 250.0, 34.0, 0.25)
+    let tries: u32 = 0
+    while w.places.len() < 420 && tries < 6000u32 {
+        tries += 1u32
+        let h = hash2(tries.to_i32(), 77i32, w.seed)
+        let x = (unit_of(h) - 0.5) * 3700.0
+        let z = (unit_of(hash2(tries.to_i32(), 78i32, w.seed)) - 0.5) * 3700.0
+        let near = false
+        for p in w.places { if hyp(p.x - x, p.z - z) < 78.0 + p.flat { near = true; break } }
+        if near { continue }
+        let b = blend_at(x, z, w.seed)
+        if wild_height(x, z, b, w.seed) < SEA + 0.8 && b.top != 5 { continue }
+        let roll = unit_of(hash2(tries.to_i32(), 79i32, w.seed))
+        if roll < 0.24 { w.found(P_CHEST, x, z, 0.0, 0.0) } else if roll < 0.42 { w.found(P_SHRINE, x, z, 9.0, 0.7) } else if roll < 0.53 { w.found(P_RIFT, x, z, 12.0, 0.2) } else if roll < 0.62 { w.found(P_MERCHANT, x, z, 8.0, 0.6) } else if roll < 0.7 { w.found(P_WAYSTONE, x, z, 10.0, 0.8) } else if roll < 0.82 { w.found(P_VILLAGE, x, z, 30.0, 0.35) } else if roll < 0.86 { w.found(P_CASTLE, x, z, 42.0, 0.6) } else if roll < 0.95 { w.found(P_GRAVES, x, z, 20.0, 0.1) } else { w.found(P_BONES, x, z, 16.0, 0.0) }
+    }
+    for i in 0..w.places.len() { w.dress(i) }
+}
+
+/// Buildings and clutter for one place.
+priv fn World.dress(mut w: World, id: u64) {
+    let p = w.places[id]
+    let s = w.seed + id.to_u32() * 131u32
+    let turn = unit_of(hash2(1i32, 2i32, s)) * 6.2832
+    match p.kind {
+        P_REFUGE => {
+            w.set(37, 0.0, 0.0, 0.4, 1.0)
+            // Restored one building at a time with embers.
+            let plan: [[f32; 5]; 14] = [
+                [20.0, 15.0, -14.0, 0.8, 1.0], [38.0, -13.0, -12.0, 2.2, 1.0], [20.0, -19.0, 9.0, 1.9, 1.05], [38.0, 11.0, 15.0, 3.6, 1.0], [20.0, 22.0, 8.0, 4.4, 1.0]
+                [32.0, 0.0, 21.0, 3.1, 1.0], [22.0, -7.0, -27.0, 0.2, 0.8], [20.0, 9.0, -29.0, 6.0, 1.0], [38.0, -23.0, -5.0, 1.6, 1.0], [22.0, 29.0, -7.0, 4.7, 0.8]
+                [23.0, -28.0, -20.0, 0.9, 0.7], [20.0, -14.0, 27.0, 2.7, 1.0], [32.0, -10.0, 0.0, 1.57, 0.8], [22.0, 21.0, 27.0, 3.9, 0.85]
+            ]
+            for i in 0..14 {
+                let q = plan[i]
+                let up = i.to_u32() <= w.refuge
+                w.set(if up { q[0].to_u64() } else if i % 2 == 0 { 21 } else { 17 }, q[1], q[2], q[3], if up { q[4] } else { 0.9 })
+            }
+            for i in 0..8 { let a = i.to_f32() * 0.785 + 0.39; w.set(if i % 2 == 0 { 30 } else { 36 }, std.f32.cos(a) * 11.5, std.f32.sin(a) * 11.5, 1.57 - a, 1.0) }
+            for i in 0..20 { let a = i.to_f32() * 0.314; if i % 5 == 0 { continue }; w.set(if i % 3 == 1 { 18 } else { 31 }, std.f32.cos(a) * 37.0, std.f32.sin(a) * 37.0, 1.57 - a, 1.0) }
+        }
+        P_WAYSTONE => { w.set(26, p.x, p.z, turn, 1.0); for i in 0..4 { let a = turn + i.to_f32() * 1.571 + 0.78; w.set(if i == 2 { 17 } else { 16 }, p.x + std.f32.cos(a) * 6.5, p.z + std.f32.sin(a) * 6.5, a, 0.8) } }
+        P_SHRINE => { w.set(27, p.x, p.z, turn, 1.2); for i in 0..6 { let a = turn + i.to_f32() * 1.047; w.set(if i % 3 == 0 { 32 } else { 30 }, p.x + std.f32.cos(a) * 7.5, p.z + std.f32.sin(a) * 7.5, 4.71 - a, 0.9) } }
+        P_RIFT => { for i in 0..7 { let a = turn + i.to_f32() * 0.9; w.set(if i % 2 == 0 { 11 } else { 25 }, p.x + std.f32.cos(a) * 10.5, p.z + std.f32.sin(a) * 10.5, a, 0.8) } }
+        P_LAIR => { for i in 0..12 { let a = turn + i.to_f32() * 0.5236; w.set(if i % 3 == 0 { 25 } else { 17 }, p.x + std.f32.cos(a) * 33.0, p.z + std.f32.sin(a) * 33.0, 1.57 - a, 1.3) } }
+        P_MERCHANT => { w.set(38, p.x, p.z, turn, 1.15); w.set(30, p.x + 3.5, p.z + 1.0, turn, 1.0); w.set(36, p.x - 3.2, p.z - 1.0, turn, 1.0) }
+        P_VILLAGE => {
+            w.set(26, p.x, p.z, turn, 0.6)
+            for i in 0..9 { let a = turn + i.to_f32() * 0.698; let m = 13.0 + unit_of(hash2(i.to_i32(), 5i32, s)) * 13.0; let u = unit_of(hash2(i.to_i32(), 6i32, s)); w.set(if u < 0.45 { 20 } else if u < 0.85 { 21 } else { 22 }, p.x + std.f32.cos(a) * m, p.z + std.f32.sin(a) * m, 4.71 - a + (u - 0.5) * 0.6, 1.0) }
+            for i in 0..7 { let a = turn + 0.3 + i.to_f32() * 0.898; w.set(if i % 3 == 0 { 30 } else { 31 }, p.x + std.f32.cos(a) * 30.0, p.z + std.f32.sin(a) * 30.0, 1.57 - a, 1.0) }
+        }
+        P_CASTLE => {
+            w.set(24, p.x, p.z, turn, 1.15)
+            for i in 0..18 { let a = turn + i.to_f32() * 0.349; if i % 6 == 0 { w.set(19, p.x + std.f32.cos(a) * 40.0, p.z + std.f32.sin(a) * 40.0, 1.57 - a, 1.3) } else { w.set(if i % 4 == 0 { 17 } else { 18 }, p.x + std.f32.cos(a) * 40.0, p.z + std.f32.sin(a) * 40.0, 1.57 - a, 1.7) } }
+            for i in 0..6 { let a = turn + 0.5 + i.to_f32() * 1.047; w.set(if i % 2 == 0 { 36 } else { 32 }, p.x + std.f32.cos(a) * 24.0, p.z + std.f32.sin(a) * 24.0, 4.71 - a, 1.2) }
+        }
+        P_GRAVES => {
+            for i in 0..26 { let u = (i % 6).to_f32() - 2.5; let v = (i / 6).to_f32() - 2.0; let j = unit_of(hash2(i.to_i32(), 7i32, s)); w.set(if j < 0.7 { 14 } else { 15 }, p.x + u * 4.2 + j, p.z + v * 5.2 - j, 0.1 - j * 0.2, 1.0) }
+            w.set(32, p.x, p.z + 16.0, 3.14, 1.2)
+            w.set(2, p.x - 15.0, p.z + 9.0, turn, 1.2)
+        }
+        P_BONES => { w.set(12, p.x, p.z, turn, 1.9); w.set(13, p.x + std.f32.sin(turn) * 25.0, p.z + std.f32.cos(turn) * 25.0, turn, 1.5) }
+        _ => {},
+    }
+}
+
+/// Stream scenery around the player; at most `budget` chunks per call.
+pub fn World.scatter(mut w: World, budget: u64) -> bool {
+    let cx = ((w.p.x + 8192.0) / CHUNK).to_u64()
+    let cz = ((w.p.z + 8192.0) / CHUNK).to_u64()
+    let left = budget
+    let grew = false
+    // Nearest first, so what you can touch exists before what you can only see.
+    for ring in 0..8u64 {
+        for j in cz - ring..cz + ring + 1 {
+            for i in cx - ring..cx + ring + 1 {
+                let edge = i == cx - ring || i == cx + ring || j == cz - ring || j == cz + ring
+                if !edge { continue }
+                let slot = (j & 15) * 16 + (i & 15)
+                let tag = (j * 4096 + i).to_i64()
+                if w.chunk_tag[slot] == tag { continue }
+                if left == 0 { return grew }
+                left -= 1
+                w.chunk_tag[slot] = tag
+                w.grow(slot, i, j)
+                grew = true
+            }
+        }
+    }
+    grew
+}
+
+priv fn World.put(mut w: World, slot: u64, q: Prop) {
+    let n = w.chunk_n[slot].to_u64()
+    if n >= CHUNK_PROPS { return }
+    w.props[slot * CHUNK_PROPS + n] = q
+    w.chunk_n[slot] = (n + 1).to_u8()
+}
+
+priv fn World.grow(mut w: World, slot: u64, i: u64, j: u64) {
+    w.chunk_n[slot] = 0u8
+    let x0 = i.to_f32() * CHUNK - 8192.0
+    let z0 = j.to_f32() * CHUNK - 8192.0
+    if std.f32.abs(x0 + 32.0) > HALF_WORLD + 60.0 || std.f32.abs(z0 + 32.0) > HALF_WORLD + 60.0 { return }
+    for k in 0..w.fixed.len() {
+        let q = w.fixed[k]
+        if q.x >= x0 && q.x < x0 + CHUNK && q.z >= z0 && q.z < z0 + CHUNK { w.put(slot, q) }
+    }
+    let mid = blend_at(x0 + 32.0, z0 + 32.0, w.seed)
+    if mid.top == 6 && mid.w[6] > 0.75 { w.streets(slot, i, j, x0, z0); return }
+    for k in 0..56 {
+        let h = hash2(i.to_i32() * 64i32 + k.to_i32(), j.to_i32(), w.seed + 5u32)
+        let u = unit_of(h)
+        let v = unit_of(hash2(i.to_i32() * 64i32 + k.to_i32(), j.to_i32(), w.seed + 6u32))
+        let x = x0 + ((k % 8).to_f32() + 0.1 + 0.8 * u) * 8.0
+        let z = z0 + ((k / 8).to_f32() + 0.1 + 0.8 * v) * 9.14
+        let pick = (unit_of(hash2(k.to_i32(), i.to_i32() * 977i32 + j.to_i32(), w.seed + 7u32)) * 1000.0).to_u16()
+        let b = blend_at(x, z, w.seed)
+        // Forests clump; meadows stay open for fighting.
+        let clump = 0.95 + 1.5 * noise(x * 0.013, z * 0.013, w.seed + 71u32)
+        let t = REGION[b.top].props
+        let mesh: u16 = 999
+        for e in 0..8 { if pick.to_f32() < t[e * 2 + 1].to_f32() * std.f32.clamp(clump, 0.12, 1.5) { mesh = t[e * 2]; break } }
+        if mesh == 999u16 { continue }
+        let g = w.sample(x, z).0
+        let m = mesh.to_u64()
+        let wet = g.h < SEA + 0.35
+        if g.road > 0.12 || g.plaza > 0.06 || g.vein > 0.4 { continue }
+        if wet && m != 33 && m != 34 && m != 16 && m != 17 && m != 21 && m != 19 { continue }
+        let ahead = w.sample(x + 1.5, z + 1.5).0.h
+        if std.f32.abs(ahead - g.h) > 1.9 && m != 7 && m != 9 && m != 10 && m != 8 && m != 4 { continue }
+        let size = 0.78 + 0.5 * unit_of(h >> 7u32)
+        if m == 3 { size *= 0.85 }
+        // Keep the walls of places clear.
+        let inside = false
+        for e in 0..4 { let id = w.place_map[place_cell(x, z) * 4 + e]; if id == 0u16 { break }; let p = w.places[(id - 1u16).to_u64()]; if hyp(p.x - x, p.z - z) < p.flat * 1.02 { inside = true } }
+        if inside { continue }
+        w.put(slot, Prop { mesh: mesh, x: x, y: g.h, z: z, yaw: v * 6.2832, scale: size, r: PROP_R[m] * size })
+    }
+}
+
+/// The Crimson City: nine lots to a chunk, streets between, every lamp lit.
+priv fn World.streets(mut w: World, slot: u64, i: u64, j: u64, x0: f32, z0: f32) {
+    for k in 0..9 {
+        let x = x0 + ((k % 3).to_f32() + 0.5) * 21.33
+        let z = z0 + ((k / 3).to_f32() + 0.5) * 21.33
+        let g = w.sample(x, z).0
+        let u = unit_of(hash2(i.to_i32() * 16i32 + k.to_i32(), j.to_i32(), w.seed + 8u32))
+        let lx = x + 9.2
+        let lz = z + 9.2
+        if k % 2 == 0 { let q = w.sample(lx, lz).0; w.put(slot, Prop { mesh: 30u16, x: lx, y: q.h, z: lz, yaw: 0.785, scale: 1.15, r: 0.25 }) }
+        if g.plaza > 0.05 || g.road > 0.4 || u < 0.12 { continue }
+        let m: u64 = if u < 0.3 { 23 } else if u < 0.88 { 22 } else if u < 0.94 { 32 } else { 17 }
+        let s = 0.95 + 0.4 * unit_of(hash2(j.to_i32(), i.to_i32() * 16i32 + k.to_i32(), w.seed + 9u32))
+        w.put(slot, Prop { mesh: m.to_u16(), x: x, y: g.h - 0.2, z: z, yaw: (u * 40.0).to_u32().to_f32() * 1.5708, scale: s, r: PROP_R[m] * s })
+        if m == 22 && u > 0.5 { let bx = x + 7.6; w.put(slot, Prop { mesh: 22u16, x: bx, y: w.sample(bx, z).0.h - 0.2, z: z + 0.6, yaw: 1.5708, scale: s * 0.86, r: PROP_R[22] * s * 0.86 }) }
+    }
+}
+
+/// Rebuild the wrapping collision grid from the chunks close to the player.
+pub fn World.harden(mut w: World) {
+    for c in mut w.solid { c = 0u16 }
+    let cx = ((w.p.x + 8192.0) / CHUNK).to_u64()
+    let cz = ((w.p.z + 8192.0) / CHUNK).to_u64()
+    for j in cz - 3..cz + 4 {
+        for i in cx - 3..cx + 4 {
+            let slot = (j & 15) * 16 + (i & 15)
+            if w.chunk_tag[slot] != (j * 4096 + i).to_i64() { continue }
+            for k in 0..w.chunk_n[slot].to_u64() {
+                let id = slot * CHUNK_PROPS + k
+                let q = w.props[id]
+                if q.r <= 0.0 { continue }
+                let r = q.r + 0.6
+                for gz in cell_axis(q.z - r)..cell_axis(q.z + r) + 1 { for gx in cell_axis(q.x - r)..cell_axis(q.x + r) + 1 { w.solid[cell_id(gx, gz)] = (id + 1).to_u16() } }
+            }
+        }
+    }
+}
+
+/// Stream height tiles around the player into the toroidal field. Each newly baked tile is written
+/// to the host's three staging slices; returns its ring position + 1, or 0 when nothing was missing.
+pub fn World.stream(mut w: World, mut heights: [f32], mut albedo: [u32], mut surface: [u32]) -> u32 {
+    let tx = ((w.p.x + 8192.0) / 32.0).to_i32()
+    let tz = ((w.p.z + 8192.0) / 32.0).to_i32()
+    let best: i32 = 999
+    let bi: i32 = 0
+    let bj: i32 = 0
+    for j in tz - 8i32..tz + 8i32 {
+        for i in tx - 8i32..tx + 8i32 {
+            let at = ((j & 15i32) * 16i32 + (i & 15i32)).to_u64()
+            if w.field_tag[at] == j.to_i64() * 4096i64 + i.to_i64() { continue }
+            let d = std.num.max(iabs(i - tx), iabs(j - tz))
+            if d < best { best = d; bi = i; bj = j }
+        }
+    }
+    if best == 999i32 { return 0u32 }
+    let x0 = bi.to_f32() * 32.0 - 8192.0
+    let z0 = bj.to_f32() * 32.0 - 8192.0
+    w.bake(x0, z0, 1.0, TILE, mut heights, mut albedo, mut surface)
+    let ox = (bi & 15i32).to_u64() * TILE
+    let oz = (bj & 15i32).to_u64() * TILE
+    for r in 0..TILE { for c in 0..TILE { w.field[(oz + r) * FIELD + ox + c] = heights[r * TILE + c] } }
+    let at = ((bj & 15i32) * 16i32 + (bi & 15i32)).to_u64()
+    w.field_tag[at] = bj.to_i64() * 4096i64 + bi.to_i64()
+    at.to_u32() + 1u32
+}
+@inline
+priv fn iabs(v: i32) -> i32 { if v < 0i32 { -v } else { v } }
+
+/// Standing in a place's circle works it.
+pub fn World.visit(mut w: World) {
+    if !w.p.alive { return }
+    for i in 0..w.places.len() {
+        let p = w.places[i]
+        let d = hyp(p.x - w.p.x, p.z - w.p.z)
+        if d > 90.0 { continue }
+        if !p.seen { w.places[i].seen = true; w.note(9.0, p.kind.to_f32(), i.to_f32()) }
+        if p.cd > 0.0 { w.places[i].cd = p.cd - w.dt }
+        let r = place_reach(p.kind)
+        if r <= 0.0 { continue }
+        if p.kind == P_REFUGE {
+            if d < r && w.p.hp < w.max_hp() { w.p.hp = std.f32.min(w.max_hp(), w.p.hp + w.max_hp() * 0.05 * w.dt) }
+            continue
+        }
+        if p.used { continue }
+        if d > r || p.cd > 0.0 { if p.hold > 0.0 { w.places[i].hold = std.f32.max(0.0, p.hold - w.dt * 0.35) }; continue }
+        w.places[i].hold = p.hold + w.dt
+        if p.kind == P_SHRINE && w.tick % 40 == 0 {
+            // Shrines are earned: the ground objects.
+            let foes = REGION[w.zone_id].foes
+            for _ in 0..5 + (w.time / 30.0).to_u64() { let a = w.span(0.0, 6.28); let m = w.span(12.0, 18.0); let k = foes[w.dice(3)]; let _ = w.spawn(k, 0u8, p.x + std.f32.cos(a) * m, p.z + std.f32.sin(a) * m, true) }
+        }
+        if p.hold + w.dt < place_time(p.kind) { continue }
+        w.places[i].hold = 0.0
+        w.places[i].used = p.kind != P_MERCHANT
+        w.sound(17)
+        w.note(10.0, p.kind.to_f32(), i.to_f32())
+        w.burst(p.x, p.y + 1.5, p.z, 60.0, 0.0, 9.0, 7.0, 0.35, 1.2, 6.0)
+        match p.kind {
+            P_WAYSTONE => { w.p.hp = std.f32.min(w.max_hp(), w.p.hp + w.max_hp() * 0.4); w.rerolls += 1u32; w.embers += 3.0 }
+            P_SHRINE => { w.offer_shrine() }
+            P_CHEST => { w.open_chest(1.0) }
+            P_RIFT => { w.event = E_RIFT; w.event_t = 45.0; w.ex = p.x; w.ez = p.z; w.note(5.0, E_RIFT.to_f32(), 0.0) }
+            P_MERCHANT => { w.places[i].cd = 50.0; w.offer_shop() }
+            _ => {},
+        }
+    }
+}
+pub fn place_reach(kind: u8) -> f32 { match kind { 0 => 34.0, 1 => 4.5, 2 => 6.5, 3 => 3.2, 4 => 4.5, 6 => 4.5, _ => 0.0 } }
+pub fn place_time(kind: u8) -> f32 { match kind { 1 => 1.2, 2 => 7.0, 3 => 0.7, 4 => 1.5, 6 => 0.8, _ => 1.0 } }
+
+/// Lairs hold their colossus asleep until you come close.
+pub fn World.stir(mut w: World) {
+    for i in 0..w.places.len() {
+        let p = w.places[i]
+        if p.kind != P_LAIR || p.used { continue }
+        let d = hyp(p.x - w.p.x, p.z - w.p.z)
+        let boss = REGION[p.zone_id.to_u64()].boss
+        if d > 205.0 || boss == 255u8 { continue }
+        let here = false
+        for b in w.bosses { if b.kind == boss { here = true } }
+        if !here { w.summon_boss(boss, p.x, p.z, false) }
+    }
+}

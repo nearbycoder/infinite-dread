@@ -1,0 +1,14 @@
+{
+  "name": "infinite-dread",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node tools/serve.mjs 8080",
+    "build": "tools/build-sim.sh",
+    "test": "node --test tests/",
+    "balance": "node bench/bot.mjs 16 8",
+    "bench": "node tools/bench.mjs high"
+  }
+}

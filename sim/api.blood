@@ -1,0 +1,354 @@
+/// The boundary with the host. Every export takes the world's handle, does one thing and returns.
+namespace dread
+
+pub struct Game { w: World, c: Canvas }
+
+@export("dr_open")
+pub fn open(seed: u32, hero: u32, mode: u32, refuge: u32) -> u64 {
+    let w = World.blank(seed, hero.to_u8(), mode.to_u8())
+    w.refuge = refuge
+    w.settle()
+    let h = HERO[hero.to_u64()]
+    w.slots.push(Slot { ab: h.start, lvl: 1u32, cd: 0.3, ang: 0.0, tick: 0.0, dealt: 0.0, kills: 0u32, born: 0.0 })
+    w.stats[h.stat_a.to_u64()] += h.amount_a
+    w.stats[h.stat_b.to_u64()] += h.amount_b
+    if h.boon != 255u8 { w.boons[h.boon.to_u64()] = true }
+    // The settlement pays forward.
+    w.stats[VITALITY] += refuge.to_f32() * 4.0
+    w.stats[MIGHT] += refuge.to_f32() * 0.02
+    w.rerolls += refuge / 3u32
+    if mode == 2u32 { w.pending = 12u32; w.level = 12u32; w.need = need_for(12u32) }
+    if mode == 4u32 { w.pending = 8u32; w.level = 8u32; w.need = need_for(8u32); w.boss_next = 25.0 }
+    w.p.hp = w.max_hp()
+    std.hot.box_new<Game>(Game { w: w, c: Canvas.new() })
+}
+
+@export("dr_close")
+pub fn close(h: u64) { let _ = std.hot.try_box_take<Game>(h) }
+
+/// Bake one row block of the overview: 512 wide, `rows` tall, starting at row `z`.
+@export("dr_overview")
+pub fn overview(h: u64, z: u32, rows: u32, mut heights: [f32], mut albedo: [u32], mut surface: [u32]) {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
+    // `bake` is square, so rows arrive as 32 by 32 tiles.
+    let th: Vec<f32> = Vec.filled(1024, 0.0)
+    let ta: Vec<u32> = Vec.filled(1024, 0u32)
+    let ts: Vec<u32> = Vec.filled(1024, 0u32)
+    for tz in 0..rows.to_u64() / 32 {
+        for tx in 0..16 {
+            let x0 = tx.to_f32() * 256.0 - HALF_WORLD
+            let z0 = (z.to_f32() + tz.to_f32() * 32.0) * 8.0 - HALF_WORLD
+            g.w.bake(x0, z0, 8.0, 32, mut th, mut ta, mut ts)
+            for r in 0..32 {
+                let at = (tz * 32 + r) * FIELD + tx * 32
+                let world = (z.to_u64() + tz * 32 + r) * FIELD + tx * 32
+                for c in 0..32 {
+                    heights[at + c] = th[r * 32 + c]
+                    albedo[at + c] = ta[r * 32 + c]
+                    surface[at + c] = ts[r * 32 + c]
+                    g.w.far[world + c] = th[r * 32 + c]
+                }
+            }
+        }
+    }
+    let _ = std.hot.try_box_put<Game>(h, move g)
+}
+
+/// Stream one missing height tile; see `World.stream`.
+@export("dr_tile")
+pub fn tile(h: u64, mut heights: [f32], mut albedo: [u32], mut surface: [u32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return 0u32 }
+    let r = g.w.stream(mut heights, mut albedo, mut surface)
+    let _ = std.hot.try_box_put<Game>(h, move g)
+    r
+}
+
+/// Grow scenery. Returns 1 while there may be more to do.
+@export("dr_scatter")
+pub fn scatter(h: u64, budget: u32) -> u32 {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return 0u32 }
+    let more = g.w.scatter(budget.to_u64())
+    if more { g.w.harden() }
+    let _ = std.hot.try_box_put<Game>(h, move g)
+    if more { 1u32 } else { 0u32 }
+}
+
+/// Buttons: 1 jump (pressed), 2 dash (pressed), 4 glide (held), 8 manual aim.
+@export("dr_step")
+pub fn step(h: u64, dt: f32, mx: f32, mz: f32, ax: f32, az: f32, buttons: u32) {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
+    g.w.in_ = Input { mx: mx, mz: mz, ax: ax, az: az, aim: buttons & 8u32 != 0u32, jump: buttons & 1u32 != 0u32, dash: buttons & 2u32 != 0u32, glide: buttons & 4u32 != 0u32 }
+    g.w.advance(dt)
+    let _ = std.hot.try_box_put<Game>(h, move g)
+}
+
+pub fn World.advance(mut w: World, dt: f32) {
+    if w.offers.len() > 0 { return }
+    w.dt = std.f32.clamp(dt, 0.001, 0.05)
+    w.time += w.dt
+    w.tick += 1
+    w.hits = 0u32
+    w.sub_budget = 90i32
+    w.fx_budget = 130i32
+    w.lights.clear()
+    w.shake *= std.f32.max(0.0, 1.0 - 5.0 * w.dt)
+    w.kill_rate *= std.f32.max(0.0, 1.0 - w.dt)
+    w.drive_player()
+    let b = blend_at(w.p.x, w.p.z, w.seed)
+    w.here = b
+    if b.top != w.zone_id { w.zone_id = b.top; w.note(7.0, b.top.to_f32(), if w.visited[b.top] { 0.0 } else { 1.0 }); if !w.visited[b.top] { w.embers += 5.0 } }
+    w.visited[b.top] = true
+    w.direct()
+    w.regrid()
+    w.drive_slots()
+    w.drive_shots()
+    w.drive_zones()
+    w.drive_pets()
+    w.drive_foes()
+    w.drive_darts()
+    w.stir()
+    w.drive_bosses()
+    w.sweep()
+    w.drive_gems()
+    if w.offers.len() == 0 { w.visit() }
+    if w.offers.len() == 0 && w.pending > 0u32 && w.p.alive { w.pending -= 1u32; w.roll_offers(0u8, 0u8); w.sound(1) }
+}
+
+/// `view`: six planes, eye, quality, shadow reach, player x/z copy, crowd share. Returns instances.
+@export("dr_draw")
+pub fn draw(h: u64, view: [f32], mut out: [f32], mut bins: [u32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return 0u32 }
+    for i in 0..32 { g.c.view[i] = view[i] }
+    let n: u64 = 0
+    {
+        let q = move g
+        q.c.paint(q.w)
+        n = q.c.sort(mut out, mut bins)
+        let _ = std.hot.try_box_put<Game>(h, move q)
+    }
+    n.to_u32()
+}
+
+@export("dr_decals")
+pub fn decals(h: u64, mut out: [f32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return 0u32 }
+    let n = g.w.decals(mut out)
+    let _ = std.hot.try_box_put<Game>(h, move g)
+    n.to_u32()
+}
+
+priv fn pour(mut v: Vec<f32>, mut out: [f32], empty: bool) -> u64 {
+    let n = std.num.min(v.len(), out.len())
+    for i in 0..n { out[i] = v[i] }
+    if empty { v.clear() }
+    n
+}
+
+/// Copy an outbox to the host and (mostly) empty it. 0 bursts, 1 arcs, 2 lights, 3 numbers,
+/// 4 notes, 5 timeline.
+@export("dr_drain")
+pub fn drain(h: u64, what: u32, mut out: [f32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return 0u32 }
+    let n: u64 = match what {
+        0u32 => pour(mut g.w.fx, mut out, true)
+        1u32 => pour(mut g.w.arcs, mut out, true)
+        2u32 => pour(mut g.w.lights, mut out, false)
+        3u32 => pour(mut g.w.numbers, mut out, true)
+        4u32 => pour(mut g.w.notes, mut out, true)
+        5u32 => pour(mut g.w.timeline, mut out, false)
+        _ => 0
+    }
+    let _ = std.hot.try_box_put<Game>(h, move g)
+    n.to_u32()
+}
+
+@export("dr_sfx")
+pub fn sfx(h: u64, mut out: [u32]) {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
+    for i in 0..std.num.min(24, out.len()) { out[i] = g.w.sfx[i]; g.w.sfx[i] = 0u32 }
+    let _ = std.hot.try_box_put<Game>(h, move g)
+}
+
+/// Everything the interface shows. Layout documented in docs/host-interface.md.
+@export("dr_hud")
+pub fn hud(h: u64, mut o: [f32]) {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
+    let w = move g.w
+    let far: f32 = 0.0
+    for q in w.hordes { far += q.count }
+    let head: [f32; 48] = [
+        w.p.hp, w.max_hp(), w.level.to_f32(), w.xp, w.need, w.time, w.kills.to_f32(), w.gold, w.embers, w.foes.n.to_f32()
+        w.peak.to_f32(), w.kill_rate, w.bosses.len().to_f32(), w.p.dash_cd, w.zone_id.to_f32(), w.event.to_f32(), w.event_t, w.offers.len().to_f32(), w.offer_kind.to_f32(), w.rerolls.to_f32()
+        w.banishes.to_f32(), if w.p.alive { 1.0 } else { 0.0 }, w.p.x, w.p.y, w.p.z, w.p.yaw, w.p.vx, w.p.vz, w.shake, w.p.hurt
+        w.heat, w.menace(), w.dealt.to_f32(), far, w.slain.to_f32(), w.fused.to_f32(), w.shots.n.to_f32(), w.pets.len().to_f32(), w.gems.n.to_f32(), w.zones.len().to_f32()
+        w.slots.len().to_f32(), if w.p.air { 1.0 } else { 0.0 }, w.p.stride, w.boss_next, w.pending.to_f32(), g.c.crowd.to_f32(), g.c.drawn.to_f32(), w.p.guard
+    ]
+    for i in 0..48 { o[i] = head[i] }
+    for i in 0..SLOTS {
+        let at = 48 + i * 6
+        if i < w.slots.len() {
+            let s = w.slots[i]
+            let a = ABILITY[s.ab.to_u64()]
+            o[at] = s.ab.to_f32()
+            o[at + 1] = s.lvl.to_f32()
+            o[at + 2] = if a.cd > 0.0 { std.f32.clamp(s.cd / a.cd, 0.0, 1.0) } else { 0.0 }
+            o[at + 3] = s.dealt.to_f32()
+            o[at + 4] = s.kills.to_f32()
+            o[at + 5] = s.born
+        } else { o[at] = -1.0 }
+    }
+    for i in 0..4 {
+        let at = 84 + i * 5
+        if i < w.offers.len() {
+            let q = w.offers[i]
+            o[at] = q.kind.to_f32()
+            o[at + 1] = q.id.to_f32()
+            o[at + 2] = q.rarity.to_f32()
+            o[at + 3] = q.amount
+            o[at + 4] = w.shop_price(q)
+        } else { o[at] = 0.0 }
+    }
+    for i in 0..3 {
+        let at = 104 + i * 6
+        o[at] = -1.0
+        if i < w.bosses.len() && w.bosses[i].awake {
+            let b = w.bosses[i]
+            o[at] = b.kind.to_f32()
+            o[at + 1] = std.f32.max(0.0, b.hp)
+            o[at + 2] = b.max
+            o[at + 3] = b.x
+            o[at + 4] = b.z
+            o[at + 5] = b.dead
+        }
+    }
+    for i in 0..STATS { o[122 + i] = w.stats[i] }
+    for i in 0..BOONS { o[144 + i] = if w.boons[i] { 1.0 } else { 0.0 } }
+    for i in 0..REGIONS { o[162 + i] = if w.visited[i] { 1.0 } else { 0.0 }; o[172 + i] = w.here.w[i] }
+    let _ = std.hot.try_box_put<Game>(h, Game { w: move w, c: move g.c })
+}
+
+/// Map pins, six floats each: kind, x, z, seen, used, region.
+@export("dr_places")
+pub fn places(h: u64, mut o: [f32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return 0u32 }
+    let n = std.num.min(g.w.places.len(), o.len() / 6)
+    for i in 0..n {
+        let p = g.w.places[i]
+        o[i * 6] = p.kind.to_f32()
+        o[i * 6 + 1] = p.x
+        o[i * 6 + 2] = p.z
+        o[i * 6 + 3] = if p.seen { 1.0 } else { 0.0 }
+        o[i * 6 + 4] = if p.used { 1.0 } else { 0.0 }
+        o[i * 6 + 5] = p.zone_id.to_f32()
+    }
+    let _ = std.hot.try_box_put<Game>(h, move g)
+    n.to_u32()
+}
+
+/// Positions for the minimap: x, z, kind of up to `out.len() / 3` foes (evenly sampled), then hordes.
+@export("dr_radar")
+pub fn radar(h: u64, mut o: [f32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return 0u32 }
+    let max = o.len() / 3 - HORDES
+    let skip = g.w.foes.n / max + 1
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < g.w.foes.n && n < max { o[n * 3] = g.w.foes.x[i]; o[n * 3 + 1] = g.w.foes.z[i]; o[n * 3 + 2] = g.w.foes.rank[i].to_f32(); n += 1; i += skip }
+    for q in g.w.hordes { o[n * 3] = q.x; o[n * 3 + 1] = q.z; o[n * 3 + 2] = 10.0 + q.count; n += 1 }
+    let _ = std.hot.try_box_put<Game>(h, move g)
+    n.to_u32()
+}
+
+/// Menu verbs: 0 take offer `i`, 1 reroll, 2 banish offer `i`, 3 skip, 4 travel to place `i`,
+/// 5 grant ability, 6 grant boon, 7 grant stat, 8 summon colossus, 9 start event, 10 skip to
+/// minute, 11 mark fusion as already known, 12 set attract population, 13 heal,
+/// 14 stand at (i / 4096 - 2048, i % 4096 - 2048). Answers 1 if done.
+@export("dr_do")
+pub fn act(h: u64, verb: u32, i: u32, v: f32) -> u32 {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return 0u32 }
+    let ok = g.w.obey(verb, i.to_u64(), v)
+    let _ = std.hot.try_box_put<Game>(h, move g)
+    if ok { 1u32 } else { 0u32 }
+}
+
+pub fn World.obey(mut w: World, verb: u32, i: u64, v: f32) -> bool {
+    match verb {
+        0u32 => { return w.take(i) }
+        1u32 => {
+            if w.rerolls == 0u32 || w.offers.len() == 0 { return false }
+            w.rerolls -= 1u32
+            let kind = w.offer_kind
+            w.roll_offers(kind, if kind == 2u8 { 2u8 } else { 0u8 })
+        }
+        2u32 => {
+            if w.banishes == 0u32 || i >= w.offers.len() || w.offers[i].kind != O_NEW { return false }
+            w.banishes -= 1u32
+            w.banned[w.offers[i].id.to_u64()] = true
+            let kind = w.offer_kind
+            w.roll_offers(kind, 0u8)
+        }
+        3u32 => { if w.offers.len() == 0 { return false }; if w.offer_kind == 0u8 { w.gold += 10.0 + w.time * 0.03 }; w.offers.clear() }
+        4u32 => {
+            if i >= w.places.len() { return false }
+            let p = w.places[i]
+            if p.kind == P_WAYSTONE && !p.used { return false }
+            if p.kind != P_WAYSTONE && p.kind != P_REFUGE { return false }
+            w.p.x = p.x + 7.0
+            w.p.z = p.z + 9.0
+            w.p.y = p.y + 14.0
+            w.p.air = true
+            w.p.vy = 0.0
+            w.p.guard = 3.0
+            w.foes.n = 0
+            w.bosses.clear()
+        }
+        5u32 => { let s = w.slot_of(i.to_u8()); if s != NOBODY { w.slots[s].lvl += v.to_u32() } else if w.slots.len() < SLOTS { w.slots.push(Slot { ab: i.to_u8(), lvl: v.to_u32(), cd: 0.2, ang: 0.0, tick: 0.0, dealt: 0.0, kills: 0u32, born: w.time }) } else { return false } }
+        6u32 => { w.boons[i] = v > 0.0 }
+        7u32 => { w.stats[i] += v }
+        8u32 => { let a = w.span(0.0, 6.28); w.summon_boss(i.to_u8(), w.p.x + std.f32.cos(a) * 60.0, w.p.z + std.f32.sin(a) * 60.0, true) }
+        9u32 => { w.start_event(i.to_u8()) }
+        10u32 => { w.time = v * 60.0 }
+        11u32 => { w.known[i] = true }
+        12u32 => { w.wish = v }
+        13u32 => { w.p.hp = w.max_hp(); if v > 0.0 { w.p.guard = v } }
+        14u32 => {
+            w.p.x = (i / 4096).to_f32() - HALF_WORLD
+            w.p.z = (i % 4096).to_f32() - HALF_WORLD
+            w.p.y = w.far_ground(w.p.x, w.p.z)
+            w.p.vy = 0.0
+            w.foes.n = 0
+            w.bosses.clear()
+        }
+        _ => { return false },
+    }
+    true
+}
+
+/// All words and prices, once, as JSON: the interface never repeats content data.
+@export("dr_catalog")
+pub fn catalog(mut out: [u8]) -> u32 {
+    let j = std.bytes.Bytes.new()
+    j.push_str("{\"abilities\":[")
+    for i in 0..NAMED_ABILITIES { if i > 0 { j.push_str(",") }; let a = ABILITY[i]; j.push_str("{\"name\":\"${ABILITY_NAME[i]}\",\"line\":\"${ABILITY_LINE[i]}\",\"school\":${a.school},\"beh\":${a.beh}}") }
+    j.push_str("],\"fusions\":[")
+    for i in 0..FUSIONS { if i > 0 { j.push_str(",") }; j.push_str("[${FUSION[i][0]},${FUSION[i][1]},${FUSION[i][2]}]") }
+    j.push_str("],\"stats\":[")
+    for i in 0..STATS { if i > 0 { j.push_str(",") }; j.push_str("{\"name\":\"${STAT_NAME[i]}\",\"line\":\"${STAT_LINE[i]}\"}") }
+    j.push_str("],\"boons\":[")
+    for i in 0..BOONS { if i > 0 { j.push_str(",") }; j.push_str("{\"name\":\"${BOON_NAME[i]}\",\"line\":\"${BOON_LINE[i]}\"}") }
+    j.push_str("],\"heroes\":[")
+    for i in 0..HEROES { if i > 0 { j.push_str(",") }; let q = HERO[i]; j.push_str("{\"name\":\"${HERO_NAME[i]}\",\"title\":\"${HERO_TITLE[i]}\",\"line\":\"${HERO_LINE[i]}\",\"start\":${q.start},\"price\":${q.price},\"stats\":[[${q.stat_a},${q.amount_a}],[${q.stat_b},${q.amount_b}]],\"boon\":${q.boon}}") }
+    j.push_str("],\"creatures\":[")
+    for i in 0..CREATURES { if i > 0 { j.push_str(",") }; let q = CREATURE[i]; j.push_str("{\"name\":\"${CREATURE_NAME[i]}\",\"line\":\"${CREATURE_LINE[i]}\",\"hp\":${q.hp},\"speed\":${q.speed},\"dmg\":${q.dmg},\"tall\":${q.tall}}") }
+    j.push_str("],\"regions\":[")
+    for i in 0..REGIONS { if i > 0 { j.push_str(",") }; let q = REGION[i]; j.push_str("{\"name\":\"${REGION_NAME[i]}\",\"line\":\"${REGION_LINE[i]}\",\"x\":${q.x},\"z\":${q.z},\"tier\":${q.tier},\"boss\":${q.boss},\"foes\":[${q.foes[0]},${q.foes[1]},${q.foes[2]},${q.foes[3]},${q.foes[4]},${q.foes[5]}]}") }
+    j.push_str("]}")
+    let n = std.num.min(j.len(), out.len())
+    let v = j.view_of()
+    for i in 0..n { out[i] = v[i] }
+    n.to_u32()
+}
+
+/// Interface version; the host refuses to run against a module it does not understand.
+@export("dr_root")
+pub fn root() -> u32 { 1u32 }

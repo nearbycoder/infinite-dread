@@ -1,0 +1,267 @@
+/// Every ability in the game. An ability is one behaviour plus numbers, plus an optional trigger that
+/// casts another ability: that single rule is what fusions, chains and most emergent builds are
+/// made of. Rows 0..31 can be offered, 32..53 only come from fusion, the rest are hidden casts.
+namespace dread
+
+pub const B_BOLT: u8 = 0
+pub const B_ORBIT: u8 = 1
+pub const B_NOVA: u8 = 2
+pub const B_STRIKE: u8 = 3
+pub const B_CHAIN: u8 = 4
+pub const B_ZONE: u8 = 5
+pub const B_VORTEX: u8 = 6
+pub const B_BEAM: u8 = 7
+pub const B_PET: u8 = 8
+pub const B_TURRET: u8 = 9
+pub const B_AURA: u8 = 10
+pub const B_RIFT: u8 = 11
+
+pub const T_NONE: u8 = 0
+pub const T_HIT: u8 = 1
+pub const T_END: u8 = 2
+pub const T_TICK: u8 = 3
+pub const T_KILL: u8 = 4
+
+pub const BASE_ABILITIES: u64 = 32
+pub const NAMED_ABILITIES: u64 = 54
+pub const ABILITIES: u64 = 68
+
+@derive(Copy)
+pub struct Ability {
+    beh: u8
+    /// 0 fire, 1 ice, 2 storm, 3 shadow, 4 nature, 5 star, 6 gear, 7 soul.
+    school: u8
+    /// Render mesh id.
+    mesh: u8
+    /// Damage per hit. For hidden casts this is a multiple of the parent's damage.
+    dmg: f32
+    cd: f32
+    count: f32
+    /// Projectile speed, orbit speed (rad/s), nova front speed, or summon speed.
+    speed: f32
+    radius: f32
+    /// Lifetime, or fuse for strikes.
+    life: f32
+    pierce: i32
+    /// Outward shove; negative pulls.
+    knock: f32
+    /// Strength of the school's affliction.
+    status: f32
+    /// Orbit distance, targeting range, pull, homing, or beam width, by behaviour.
+    /// Bolts: -2 bounces, -3 fires a full ring. Strikes: -1 marches outward in a line.
+    special: f32
+    trig: u8
+    sub: u8
+}
+
+pub const ABILITY: [Ability; 68] = [
+    Ability { beh: 1, school: 0, mesh: 42, dmg: 9.7, cd: 0.0, count: 2.0, speed: 2.6, radius: 1.0, life: 0.0, pierce: 0, knock: 1.5, status: 0.35, special: 3.2, trig: 0, sub: 0 }
+    Ability { beh: 3, school: 0, mesh: 49, dmg: 14.3, cd: 2.6, count: 1.0, speed: 0.0, radius: 4.2, life: 0.85, pierce: 0, knock: 6.0, status: 0.5, special: 22.0, trig: 0, sub: 0 }
+    Ability { beh: 6, school: 0, mesh: 58, dmg: 2.1, cd: 4.2, count: 1.0, speed: 7.0, radius: 2.6, life: 4.0, pierce: 0, knock: 0.0, status: 0.5, special: 5.0, trig: 0, sub: 0 }
+    Ability { beh: 2, school: 0, mesh: 42, dmg: 7.3, cd: 3.2, count: 1.0, speed: 15.0, radius: 8.0, life: 0.0, pierce: 0, knock: 5.0, status: 0.6, special: 0.0, trig: 0, sub: 0 }
+    Ability { beh: 0, school: 1, mesh: 43, dmg: 23.1, cd: 1.15, count: 3.0, speed: 24.0, radius: 0.55, life: 1.3, pierce: 2, knock: 1.0, status: 0.35, special: 0.0, trig: 0, sub: 0 }
+    Ability { beh: 1, school: 1, mesh: 44, dmg: 12.9, cd: 0.0, count: 2.0, speed: 1.7, radius: 1.35, life: 0.0, pierce: 0, knock: 2.0, status: 0.4, special: 4.6, trig: 0, sub: 0 }
+    Ability { beh: 10, school: 1, mesh: 42, dmg: 3.2, cd: 0.0, count: 1.0, speed: 0.0, radius: 5.0, life: 0.0, pierce: 0, knock: 0.0, status: 0.45, special: 0.0, trig: 0, sub: 0 }
+    Ability { beh: 3, school: 1, mesh: 43, dmg: 19.0, cd: 2.3, count: 2.0, speed: 0.0, radius: 3.2, life: 0.3, pierce: 0, knock: 0.0, status: 1.1, special: 20.0, trig: 0, sub: 0 }
+    Ability { beh: 4, school: 2, mesh: 42, dmg: 55.4, cd: 1.3, count: 2.0, speed: 0.0, radius: 8.0, life: 0.0, pierce: 4, knock: 1.0, status: 0.3, special: 18.0, trig: 0, sub: 0 }
+    Ability { beh: 3, school: 2, mesh: 42, dmg: 30.0, cd: 1.5, count: 1.0, speed: 0.0, radius: 2.6, life: 0.05, pierce: 0, knock: 3.0, status: 0.6, special: 26.0, trig: 0, sub: 0 }
+    Ability { beh: 1, school: 2, mesh: 42, dmg: 10.5, cd: 0.0, count: 2.0, speed: 3.4, radius: 0.8, life: 0.0, pierce: 0, knock: 0.0, status: 0.25, special: 3.8, trig: 3, sub: 54 }
+    Ability { beh: 2, school: 2, mesh: 42, dmg: 4.4, cd: 2.4, count: 1.0, speed: 22.0, radius: 9.0, life: 0.0, pierce: 0, knock: 2.0, status: 0.7, special: 0.0, trig: 0, sub: 0 }
+    Ability { beh: 0, school: 3, mesh: 45, dmg: 50.2, cd: 1.2, count: 3.0, speed: 13.0, radius: 0.6, life: 2.6, pierce: 1, knock: 1.0, status: 0.2, special: 6.0, trig: 0, sub: 0 }
+    Ability { beh: 0, school: 3, mesh: 50, dmg: 14.0, cd: 1.7, count: 1.0, speed: 16.0, radius: 2.2, life: 1.5, pierce: 99, knock: 3.0, status: 0.2, special: 0.0, trig: 0, sub: 0 }
+    Ability { beh: 5, school: 3, mesh: 42, dmg: 2.2, cd: 3.0, count: 1.0, speed: 0.0, radius: 3.6, life: 4.5, pierce: 0, knock: 0.0, status: 0.3, special: 14.0, trig: 0, sub: 0 }
+    Ability { beh: 8, school: 3, mesh: 20, dmg: 60.8, cd: 0.8, count: 2.0, speed: 9.0, radius: 0.6, life: 0.0, pierce: 0, knock: 1.0, status: 0.2, special: 0.0, trig: 1, sub: 60 }
+    Ability { beh: 2, school: 4, mesh: 43, dmg: 10.5, cd: 2.8, count: 1.0, speed: 12.0, radius: 6.0, life: 0.0, pierce: 0, knock: 9.0, status: 0.3, special: 0.0, trig: 0, sub: 0 }
+    Ability { beh: 5, school: 4, mesh: 42, dmg: 1.1, cd: 2.6, count: 2.0, speed: 0.0, radius: 3.8, life: 6.0, pierce: 0, knock: 0.0, status: 1.0, special: 13.0, trig: 0, sub: 0 }
+    Ability { beh: 0, school: 4, mesh: 48, dmg: 19.0, cd: 1.0, count: 5.0, speed: 15.0, radius: 0.45, life: 3.0, pierce: 0, knock: 0.0, status: 0.35, special: 8.0, trig: 0, sub: 0 }
+    Ability { beh: 3, school: 4, mesh: 43, dmg: 22.0, cd: 2.2, count: 4.0, speed: 0.0, radius: 2.6, life: 0.22, pierce: 0, knock: 8.0, status: 0.3, special: -1.0, trig: 0, sub: 0 }
+    Ability { beh: 3, school: 5, mesh: 47, dmg: 11.7, cd: 1.3, count: 2.0, speed: 0.0, radius: 2.6, life: 0.55, pierce: 0, knock: 2.0, status: 0.2, special: 24.0, trig: 0, sub: 0 }
+    Ability { beh: 7, school: 5, mesh: 42, dmg: 3.5, cd: 3.6, count: 1.0, speed: 0.9, radius: 17.0, life: 2.0, pierce: 0, knock: 0.0, status: 0.3, special: 0.9, trig: 0, sub: 0 }
+    Ability { beh: 6, school: 5, mesh: 42, dmg: 1.2, cd: 4.4, count: 1.0, speed: 0.0, radius: 5.5, life: 3.2, pierce: 0, knock: 0.0, status: 0.1, special: 17.0, trig: 0, sub: 0 }
+    Ability { beh: 1, school: 5, mesh: 47, dmg: 16.0, cd: 0.0, count: 2.0, speed: 1.25, radius: 1.5, life: 0.0, pierce: 0, knock: 3.0, status: 0.2, special: 9.0, trig: 0, sub: 0 }
+    Ability { beh: 9, school: 6, mesh: 53, dmg: 4.9, cd: 5.0, count: 1.0, speed: 0.0, radius: 0.0, life: 14.0, pierce: 0, knock: 0.0, status: 0.1, special: 0.0, trig: 3, sub: 61 }
+    Ability { beh: 8, school: 6, mesh: 52, dmg: 33.9, cd: 0.55, count: 2.0, speed: 11.0, radius: 0.4, life: 0.0, pierce: 0, knock: 0.0, status: 0.1, special: 0.0, trig: 1, sub: 62 }
+    Ability { beh: 0, school: 6, mesh: 46, dmg: 3.9, cd: 1.8, count: 1.0, speed: 17.0, radius: 1.0, life: 3.2, pierce: 99, knock: 2.0, status: 0.1, special: -2.0, trig: 0, sub: 0 }
+    Ability { beh: 2, school: 6, mesh: 42, dmg: 4.3, cd: 1.05, count: 1.0, speed: 20.0, radius: 5.0, life: 0.0, pierce: 0, knock: 6.0, status: 0.1, special: 0.0, trig: 0, sub: 0 }
+    Ability { beh: 8, school: 7, mesh: 0, dmg: 19.2, cd: 0.8, count: 4.0, speed: 5.6, radius: 1.1, life: 0.0, pierce: 0, knock: 2.0, status: 0.1, special: 0.0, trig: 0, sub: 0 }
+    Ability { beh: 8, school: 7, mesh: 10, dmg: 23.4, cd: 0.55, count: 2.0, speed: 10.0, radius: 1.2, life: 0.0, pierce: 0, knock: 2.0, status: 0.1, special: 0.0, trig: 0, sub: 0 }
+    Ability { beh: 8, school: 7, mesh: 51, dmg: 13.4, cd: 0.4, count: 2.0, speed: 13.0, radius: 1.1, life: 0.0, pierce: 0, knock: 1.0, status: 0.1, special: 0.0, trig: 0, sub: 0 }
+    Ability { beh: 8, school: 7, mesh: 4, dmg: 91.8, cd: 1.5, count: 1.0, speed: 4.6, radius: 3.6, life: 0.0, pierce: 0, knock: 14.0, status: 0.2, special: 0.0, trig: 0, sub: 0 }
+    Ability { beh: 6, school: 2, mesh: 58, dmg: 16.0, cd: 3.4, count: 2.0, speed: 8.0, radius: 4.5, life: 6.0, pierce: 0, knock: 0.0, status: 0.7, special: 9.0, trig: 3, sub: 54 }
+    Ability { beh: 6, school: 0, mesh: 42, dmg: 14.0, cd: 4.6, count: 1.0, speed: 0.0, radius: 9.0, life: 2.4, pierce: 0, knock: 0.0, status: 0.6, special: 26.0, trig: 2, sub: 55 }
+    Ability { beh: 8, school: 1, mesh: 23, dmg: 132.6, cd: 0.56, count: 9.0, speed: 6.2, radius: 1.5, life: 0.0, pierce: 0, knock: 2.0, status: 0.6, special: 0.0, trig: 1, sub: 56 }
+    Ability { beh: 5, school: 4, mesh: 42, dmg: 12.0, cd: 2.4, count: 3.0, speed: 0.0, radius: 4.6, life: 6.0, pierce: 0, knock: 0.0, status: 1.4, special: 15.0, trig: 4, sub: 58 }
+    Ability { beh: 11, school: 3, mesh: 50, dmg: 88.0, cd: 2.2, count: 1.0, speed: 20.0, radius: 9.0, life: 0.0, pierce: 0, knock: 8.0, status: 0.5, special: 0.0, trig: 2, sub: 63 }
+    Ability { beh: 3, school: 5, mesh: 49, dmg: 95.0, cd: 1.9, count: 3.0, speed: 0.0, radius: 7.0, life: 0.8, pierce: 0, knock: 10.0, status: 0.8, special: 28.0, trig: 2, sub: 54 }
+    Ability { beh: 1, school: 5, mesh: 42, dmg: 30.2, cd: 0.0, count: 4.0, speed: 1.0, radius: 3.6, life: 0.0, pierce: 0, knock: -7.0, status: 0.2, special: 8.5, trig: 0, sub: 0 }
+    Ability { beh: 2, school: 1, mesh: 42, dmg: 40.0, cd: 2.6, count: 1.0, speed: 20.0, radius: 13.0, life: 0.0, pierce: 0, knock: 2.0, status: 1.2, special: 0.0, trig: 2, sub: 57 }
+    Ability { beh: 8, school: 2, mesh: 52, dmg: 87.9, cd: 0.36, count: 8.0, speed: 13.0, radius: 0.5, life: 0.0, pierce: 0, knock: 0.0, status: 0.5, special: 0.0, trig: 1, sub: 54 }
+    Ability { beh: 1, school: 0, mesh: 42, dmg: 30.0, cd: 0.0, count: 6.0, speed: 1.7, radius: 2.2, life: 0.0, pierce: 0, knock: 3.0, status: 0.7, special: 6.5, trig: 3, sub: 59 }
+    Ability { beh: 10, school: 1, mesh: 42, dmg: 13.0, cd: 0.0, count: 1.0, speed: 0.0, radius: 12.0, life: 0.0, pierce: 0, knock: 0.0, status: 1.0, special: 0.0, trig: 3, sub: 64 }
+    Ability { beh: 0, school: 4, mesh: 48, dmg: 10.3, cd: 0.7, count: 10.0, speed: 18.0, radius: 0.6, life: 3.4, pierce: 1, knock: 0.0, status: 0.8, special: 9.0, trig: 4, sub: 65 }
+    Ability { beh: 0, school: 6, mesh: 46, dmg: 13.0, cd: 1.5, count: 3.0, speed: 18.0, radius: 1.6, life: 3.6, pierce: 99, knock: 3.0, status: 0.3, special: -2.0, trig: 3, sub: 58 }
+    Ability { beh: 9, school: 6, mesh: 53, dmg: 13.5, cd: 4.0, count: 2.0, speed: 0.0, radius: 0.0, life: 18.0, pierce: 0, knock: 0.0, status: 0.3, special: 0.0, trig: 3, sub: 66 }
+    Ability { beh: 8, school: 7, mesh: 51, dmg: 24.0, cd: 0.35, count: 8.0, speed: 15.0, radius: 1.4, life: 0.0, pierce: 0, knock: 2.0, status: 0.2, special: 0.0, trig: 1, sub: 63 }
+    Ability { beh: 7, school: 5, mesh: 42, dmg: 15.3, cd: 3.0, count: 3.0, speed: 1.2, radius: 26.0, life: 2.8, pierce: 0, knock: 0.0, status: 0.5, special: 1.5, trig: 3, sub: 54 }
+    Ability { beh: 8, school: 3, mesh: 20, dmg: 66.4, cd: 0.6, count: 8.0, speed: 10.0, radius: 0.8, life: 0.0, pierce: 0, knock: 1.0, status: 0.3, special: 0.0, trig: 1, sub: 60 }
+    Ability { beh: 8, school: 0, mesh: 4, dmg: 254.0, cd: 1.2, count: 2.0, speed: 5.6, radius: 5.0, life: 0.0, pierce: 0, knock: 18.0, status: 0.6, special: 0.0, trig: 1, sub: 59 }
+    Ability { beh: 6, school: 0, mesh: 42, dmg: 46.0, cd: 4.2, count: 1.0, speed: 0.0, radius: 16.0, life: 2.6, pierce: 0, knock: 0.0, status: 1.0, special: 34.0, trig: 2, sub: 67 }
+    Ability { beh: 8, school: 3, mesh: 20, dmg: 207.3, cd: 0.45, count: 14.0, speed: 12.0, radius: 1.4, life: 0.0, pierce: 0, knock: 1.0, status: 1.2, special: 0.0, trig: 4, sub: 58 }
+    Ability { beh: 2, school: 1, mesh: 42, dmg: 150.0, cd: 2.4, count: 1.0, speed: 34.0, radius: 38.0, life: 0.0, pierce: 0, knock: 2.0, status: 2.0, special: 0.0, trig: 2, sub: 57 }
+    Ability { beh: 8, school: 6, mesh: 52, dmg: 313.7, cd: 0.25, count: 14.0, speed: 16.0, radius: 0.8, life: 0.0, pierce: 0, knock: 0.0, status: 0.8, special: 0.0, trig: 1, sub: 66 }
+    Ability { beh: 4, school: 2, mesh: 42, dmg: 0.55, cd: 0.0, count: 1.0, speed: 0.0, radius: 7.0, life: 0.0, pierce: 3, knock: 0.0, status: 0.3, special: 9.0, trig: 0, sub: 0 }
+    Ability { beh: 2, school: 0, mesh: 42, dmg: 3.2, cd: 0.0, count: 1.0, speed: 34.0, radius: 17.0, life: 0.0, pierce: 0, knock: 12.0, status: 1.0, special: 0.0, trig: 0, sub: 0 }
+    Ability { beh: 2, school: 1, mesh: 42, dmg: 0.5, cd: 0.0, count: 1.0, speed: 14.0, radius: 3.4, life: 0.0, pierce: 0, knock: 0.0, status: 0.9, special: 0.0, trig: 0, sub: 0 }
+    Ability { beh: 2, school: 0, mesh: 42, dmg: 1.5, cd: 0.0, count: 1.0, speed: 26.0, radius: 15.0, life: 0.0, pierce: 0, knock: 7.0, status: 1.0, special: 0.0, trig: 0, sub: 0 }
+    Ability { beh: 5, school: 4, mesh: 42, dmg: 0.7, cd: 0.0, count: 1.0, speed: 0.0, radius: 3.4, life: 3.5, pierce: 0, knock: 0.0, status: 1.0, special: 0.0, trig: 0, sub: 0 }
+    Ability { beh: 3, school: 0, mesh: 49, dmg: 1.1, cd: 0.0, count: 1.0, speed: 0.0, radius: 3.6, life: 0.5, pierce: 0, knock: 4.0, status: 0.6, special: 12.0, trig: 0, sub: 0 }
+    Ability { beh: 0, school: 3, mesh: 45, dmg: 1.0, cd: 0.0, count: 1.0, speed: 15.0, radius: 0.5, life: 1.8, pierce: 0, knock: 0.0, status: 0.2, special: 7.0, trig: 0, sub: 0 }
+    Ability { beh: 0, school: 6, mesh: 43, dmg: 1.0, cd: 0.0, count: 1.0, speed: 30.0, radius: 0.4, life: 1.1, pierce: 1, knock: 1.0, status: 0.1, special: 0.0, trig: 0, sub: 0 }
+    Ability { beh: 0, school: 6, mesh: 42, dmg: 1.0, cd: 0.0, count: 1.0, speed: 28.0, radius: 0.35, life: 1.0, pierce: 0, knock: 0.0, status: 0.2, special: 0.0, trig: 0, sub: 0 }
+    Ability { beh: 0, school: 3, mesh: 50, dmg: 0.8, cd: 0.0, count: 3.0, speed: 19.0, radius: 1.9, life: 0.9, pierce: 99, knock: 2.0, status: 0.2, special: 0.0, trig: 0, sub: 0 }
+    Ability { beh: 0, school: 1, mesh: 43, dmg: 1.0, cd: 0.0, count: 10.0, speed: 20.0, radius: 0.6, life: 1.1, pierce: 3, knock: 1.0, status: 0.6, special: -3.0, trig: 0, sub: 0 }
+    Ability { beh: 0, school: 4, mesh: 48, dmg: 0.8, cd: 0.0, count: 2.0, speed: 17.0, radius: 0.5, life: 2.4, pierce: 0, knock: 0.0, status: 0.6, special: 9.0, trig: 0, sub: 0 }
+    Ability { beh: 2, school: 6, mesh: 42, dmg: 0.9, cd: 0.0, count: 1.0, speed: 24.0, radius: 7.0, life: 0.0, pierce: 0, knock: 7.0, status: 0.3, special: 0.0, trig: 0, sub: 0 }
+    Ability { beh: 2, school: 5, mesh: 42, dmg: 4.5, cd: 0.0, count: 1.0, speed: 46.0, radius: 42.0, life: 0.0, pierce: 0, knock: 16.0, status: 1.6, special: 0.0, trig: 0, sub: 0 }
+]
+
+pub const ABILITY_NAME: [str; 54] = [
+    "Cinder Halo"
+    "Meteorfall"
+    "Pyre Twister"
+    "Emberwave"
+    "Rime Shards"
+    "Glacier Glaives"
+    "Whiteout"
+    "Frostbloom"
+    "Arc Lash"
+    "Thunderfall"
+    "Storm Motes"
+    "Galvanic Ring"
+    "Grave Wisps"
+    "Umbral Crescent"
+    "Nightpool"
+    "Shade Twin"
+    "Bramble Burst"
+    "Sporecloud"
+    "Hornet Swarm"
+    "Rootmaw"
+    "Falling Stars"
+    "Sunlance"
+    "Gravity Well"
+    "Far Satellites"
+    "Clockwork Turret"
+    "Reaper Drones"
+    "Sawstorm"
+    "Pulse Engine"
+    "Bone Legion"
+    "Spirit Pack"
+    "Dancing Swords"
+    "Grave Titan"
+    "Thunder Vortex"
+    "Solar Collapse"
+    "Frozen Legion"
+    "Plague Bloom"
+    "Riftwalker"
+    "Celestial Cataclysm"
+    "Black Hole Armada"
+    "Thermal Fracture"
+    "Storm Network"
+    "Miniature Suns"
+    "Absolute Winter"
+    "Hive Sovereign"
+    "Orchard of Blades"
+    "Clockwork Apocalypse"
+    "Dirge of Swords"
+    "Prism Judgement"
+    "Umbral Host"
+    "Titanfall"
+    "The Unmaking Sun"
+    "Extinction Choir"
+    "The Last Winter"
+    "World Engine"
+]
+
+pub const ABILITY_LINE: [str; 54] = [
+    "Embers orbit you and object to visitors."
+    "The sky is full of rocks. Now it is less full."
+    "A tornado, but the bad kind."
+    "Breathe out. Everything else catches fire."
+    "A fan of ice with somewhere to be."
+    "Three slow, cold, circling arguments."
+    "Weather that follows you around."
+    "Flowers of ice. They open once."
+    "Lightning with a list of names."
+    "Points at the biggest thing. Boom."
+    "Orbiting sparks that jump to strangers."
+    "A closed circuit. You are the switch."
+    "Small, sad and extremely accurate."
+    "One wide cut in the evening."
+    "A puddle of the wrong kind of dark."
+    "It is you, without the manners."
+    "The ground has thorns. It was saving them."
+    "Do not breathe. They will."
+    "Every one of them is personally offended."
+    "A line of roots, coming up for air."
+    "Make a wish. Make them regret it."
+    "A ruler-straight opinion from the sun."
+    "Everyone gets closer. Nobody enjoys it."
+    "They keep their distance. Nothing else does."
+    "Some assembly already regretted."
+    "They hum while they work."
+    "Bounces. Keeps bouncing."
+    "A heartbeat for people who dislike company."
+    "They fought here once. They would like another go."
+    "Good dogs. Terrible, terrible dogs."
+    "Nobody is holding them. That is the point."
+    "One large friend."
+    "A storm that walks, and holds a grudge."
+    "A sun falls in, then changes its mind."
+    "The dead do not feel the cold. They spread it."
+    "Whatever dies in it, plants another."
+    "Step out of the world. Slam the door."
+    "The meteors arrive already on fire and electric."
+    "Ships would be nice. You have these."
+    "Freeze it, then heat it, very suddenly."
+    "The drones have learned to hold hands."
+    "A dozen small stars with a dozen small tempers."
+    "It is always snowing where you are going."
+    "Each one that kills brings two more."
+    "The saws take root wherever they stop."
+    "It was a clock. It is counting down."
+    "The song has one note and a very sharp edge."
+    "Light, divided, sentenced."
+    "You brought a crowd."
+    "Large friends, dropped from a height."
+    "There was a sky here."
+    "They sing. Things stop."
+    "No spring was scheduled."
+    "You built a machine that only makes endings."
+]
+
+/// (a, b, result). Order of a and b never matters.
+pub const FUSIONS: u64 = 22
+pub const FUSION: [[u8; 3]; 22] = [
+    [8, 2, 32]
+    [0, 22, 33]
+    [28, 7, 34]
+    [17, 16, 35]
+    [13, 14, 36]
+    [1, 8, 37]
+    [22, 23, 38]
+    [3, 6, 39]
+    [25, 10, 40]
+    [0, 20, 41]
+    [6, 5, 42]
+    [18, 29, 43]
+    [26, 19, 44]
+    [24, 27, 45]
+    [30, 13, 46]
+    [21, 11, 47]
+    [15, 12, 48]
+    [31, 1, 49]
+    [33, 37, 50]
+    [35, 48, 51]
+    [39, 42, 52]
+    [40, 45, 53]
+]

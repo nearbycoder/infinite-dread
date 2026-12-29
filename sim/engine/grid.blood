@@ -1,0 +1,111 @@
+/// Spatial hash: 2 m cells over a wrapping 512 m square, counting-sorted every step.
+namespace dread
+
+@inline
+pub fn cell_id(cx: u64, cz: u64) -> u64 { (cz & 255) * GRID + (cx & 255) }
+
+/// Positive world coordinates keep `to_i32` (truncation) equal to floor.
+@inline
+pub fn cell_axis(x: f32) -> u64 { ((x + 8192.0) * 0.5).to_u64() }
+
+pub fn World.regrid(mut w: World) {
+    for c in mut w.cell_at { c = 0u32 }
+    let n = w.foes.n
+    for i in 0..n {
+        let c = cell_id(cell_axis(w.foes.x[i]), cell_axis(w.foes.z[i]))
+        w.cell_of[i] = c.to_u32()
+        w.cell_at[c] += 1u32
+    }
+    let sum: u32 = 0
+    for c in mut w.cell_at {
+        let k = c
+        c = sum
+        sum += k
+    }
+    // Place back to front of each bucket using the running start, then shift starts back.
+    for i in 0..n {
+        let c = w.cell_of[i].to_u64()
+        let at = w.cell_at[c]
+        w.cell_items[at.to_u64()] = i.to_u32()
+        w.cell_at[c] = at + 1u32
+    }
+    let c = GRID * GRID
+    while c > 0 {
+        w.cell_at[c] = w.cell_at[c - 1]
+        c -= 1
+    }
+    w.cell_at[0] = 0u32
+}
+
+/// Nearest living foe within `reach`, skipping any index in `seen`. Colossi count too, as
+/// `BOSS_BASE + index`. Answers `NOBODY` when alone.
+pub const NOBODY: u64 = 1_000_000
+pub const BOSS_BASE: u64 = 100_000
+
+pub fn World.nearest(w: World, x: f32, z: f32, reach: f32, seen: [u32]) -> u64 {
+    let best = reach * reach
+    let who = NOBODY
+    for b in 0..w.bosses.len() {
+        let q = w.bosses[b]
+        if q.hp <= 0.0 || !q.awake { continue }
+        if holds(seen, (BOSS_BASE + b).to_u32()) { continue }
+        let d = std.f32.max(0.0, hyp(q.x - x, q.z - z) - q.r)
+        if d * d < best { best = d * d + 4.0; who = BOSS_BASE + b }
+    }
+    let cx = cell_axis(x)
+    let cz = cell_axis(z)
+    let rings = std.num.min((reach * 0.5).to_u64() + 1, 40u64)
+    for ring in 0..rings + 1 {
+        if ring > 1 {
+            let edge = (ring - 1).to_f32() * 2.0
+            if edge * edge > best { break }
+        }
+        let side = ring * 2
+        let steps = if ring == 0 { 1u64 } else { side * 4 }
+        for s in 0..steps {
+            let px = cx - ring
+            let pz = cz - ring
+            if s < side { px += s } else if s < side * 2 { px += side; pz += s - side } else if s < side * 3 { px += side * 3 - s; pz += side } else { pz += side * 4 - s }
+            let c = cell_id(px, pz)
+            for k in w.cell_at[c]..w.cell_at[c + 1] {
+                let i = w.cell_items[k.to_u64()].to_u64()
+                if w.foes.hp[i] <= 0.0 { continue }
+                let dx = w.foes.x[i] - x
+                let dz = w.foes.z[i] - z
+                let d = dx * dx + dz * dz
+                if d < best && !holds(seen, i.to_u32()) { best = d; who = i }
+            }
+        }
+    }
+    who
+}
+
+/// Somebody in range, chosen loosely: a dozen random probes, then the nearest.
+pub fn World.anyone(mut w: World, x: f32, z: f32, reach: f32) -> u64 {
+    for _ in 0..12 {
+        let a = w.span(0.0, 6.2832)
+        let r = std.f32.sqrt(w.rnd()) * reach
+        let c = cell_id(cell_axis(x + std.f32.cos(a) * r), cell_axis(z + std.f32.sin(a) * r))
+        let lo = w.cell_at[c]
+        let hi = w.cell_at[c + 1]
+        if hi > lo {
+            let i = w.cell_items[(lo + w.dice((hi - lo).to_u64()).to_u32()).to_u64()].to_u64()
+            if w.foes.hp[i] > 0.0 { return i }
+        }
+    }
+    w.nearest(x, z, reach * 1.2, [])
+}
+
+pub fn World.where_is(w: World, id: u64) -> (f32, f32) {
+    if id >= BOSS_BASE {
+        let b = w.bosses[id - BOSS_BASE]
+        return (b.x, b.z)
+    }
+    (w.foes.x[id], w.foes.z[id])
+}
+
+@inline
+priv fn holds(list: [u32], v: u32) -> bool {
+    for q in list { if q == v { return true } }
+    false
+}

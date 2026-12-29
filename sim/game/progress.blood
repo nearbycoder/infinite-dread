@@ -1,0 +1,267 @@
+/// Growing: experience, pickups, and the offers that make every run different.
+namespace dread
+
+pub fn need_for(level: u32) -> f32 {
+    let l = level.to_f32()
+    2.0 + l * 2.6 + l * l * 0.9 + std.f32.pow(std.f32.max(0.0, l - 18.0), 2.65) * 0.9
+}
+
+pub fn World.gain(mut w: World, v: f32) {
+    w.xp += v * w.stats[INSIGHT] * (if w.event == E_RIFT { 2.0 } else { 1.0 }) * (if w.mode == MODE_OVERPOWERED { 3.0 } else { 1.0 })
+    let guard: u64 = 0
+    while w.xp >= w.need && guard < 20 {
+        guard += 1
+        w.xp -= w.need
+        w.level += 1u32
+        w.need = need_for(w.level)
+        w.pending += 1u32
+        w.stats[VITALITY] += 2.0
+        w.p.hp = std.f32.min(w.max_hp(), w.p.hp + w.max_hp() * 0.08)
+        w.note(1.0, w.level.to_f32(), 0.0)
+    }
+}
+
+pub fn World.drive_gems(mut w: World) {
+    let reach = (4.2 + std.f32.min(w.level.to_f32() * 0.09, 6.0)) * w.stats[MAGNET]
+    let r2 = reach * reach
+    let dt = w.dt
+    let picked = false
+    let sum = w.soul
+    w.soul = 0.0
+    let i: u64 = 0
+    while i < w.gems.n {
+        let dx = w.p.x - w.gems.x[i]
+        let dz = w.p.z - w.gems.z[i]
+        let d2 = dx * dx + dz * dz
+        let kind = w.gems.kind[i]
+        if w.gems.pull[i] <= 0.0 && d2 < (if kind == G_CHEST { 6.0 } else { r2 }) { w.gems.pull[i] = 0.01 }
+        let taken = false
+        if w.gems.pull[i] > 0.0 {
+            w.gems.pull[i] += dt
+            let d = std.f32.sqrt(d2) + 0.01
+            let v = std.f32.min(4.0 + w.gems.pull[i] * 42.0, 70.0) * dt
+            if d <= v + 0.7 { taken = true } else {
+                w.gems.x[i] += dx / d * v
+                w.gems.z[i] += dz / d * v
+                w.gems.y[i] = mix(w.gems.y[i], w.p.y + 0.6, 0.12)
+            }
+        } else if d2 > 40000.0 { taken = true; kind = 99u8 }
+        if taken {
+            let val = w.gems.val[i]
+            match kind {
+                G_XP => { sum += val; picked = true; w.sound(0) }
+                G_GOLD => { w.gold += val * w.stats[GREED]; w.sound(21) }
+                G_HEART => { w.p.hp = std.f32.min(w.max_hp(), w.p.hp + val + w.max_hp() * 0.1); w.sound(22); w.number(w.p.x, w.p.y + 2.2, w.p.z, val, false, TINT_HEAL) }
+                G_MAGNET => { for k in 0..w.gems.n { if w.gems.kind[k] != G_CHEST && w.gems.pull[k] <= 0.0 { w.gems.pull[k] = 0.01 } }; w.sound(17) }
+                G_CHEST => { w.open_chest(val) }
+                _ => {},
+            }
+            let j = w.gems.n - 1
+            w.gems.n = j
+            w.gems.x[i] = w.gems.x[j]
+            w.gems.y[i] = w.gems.y[j]
+            w.gems.z[i] = w.gems.z[j]
+            w.gems.val[i] = w.gems.val[j]
+            w.gems.kind[i] = w.gems.kind[j]
+            w.gems.pull[i] = w.gems.pull[j]
+        } else { i += 1 }
+    }
+    if sum > 0.0 { w.gain(sum) }
+    if picked {
+        if w.boons[BO_AVARICE] && w.sub_budget > 0i32 && w.rnd() < 0.6 {
+            w.sub_budget -= 1i32
+            w.cast(60, Src { slot: LOOSE.to_u8(), ab: 60u8, gen: 1u8, dmg: (12.0 + w.level.to_f32() * 2.0) * w.fury() }, w.p.x, w.p.z)
+        }
+    }
+}
+
+priv fn World.roll_rarity(mut w: World) -> u8 {
+    let u = w.rnd() / (1.0 + w.stats[LUCK])
+    if u < 0.004 { 5 } else if u < 0.022 { 4 } else if u < 0.08 { 3 } else if u < 0.22 { 2 } else if u < 0.5 { 1 } else { 0 }
+}
+
+pub fn World.slot_of(w: World, ab: u8) -> u64 {
+    for i in 0..w.slots.len() { if w.slots[i].ab == ab { return i } }
+    NOBODY
+}
+
+/// A fusion both of whose parents are ready, or NOBODY. `soon` relaxes the level requirement.
+pub fn World.ready_fusion(w: World) -> u64 {
+    for i in 0..FUSIONS {
+        let a = w.slot_of(FUSION[i][0])
+        let b = w.slot_of(FUSION[i][1])
+        if a == NOBODY || b == NOBODY { continue }
+        let need: u32 = if FUSION[i][0] >= 32u8 { 3 } else { 5 }
+        if w.slots[a].lvl >= need && w.slots[b].lvl >= need { return i }
+    }
+    NOBODY
+}
+
+priv fn World.offered(w: World, kind: u8, id: u8) -> bool {
+    for o in w.offers { if o.kind == kind && o.id == id { return true } }
+    false
+}
+
+priv fn World.roll_stat(mut w: World, bonus: u8) -> Offer {
+    let id = w.dice(STATS)
+    for _ in 0..8 { if w.offered(O_STAT, id.to_u8()) || (id == LEGION && !w.has_summons()) || (id == CHAINS && !w.has_beh(B_CHAIN)) { id = w.dice(STATS) } }
+    let r = std.num.min(w.roll_rarity() + bonus, 5u8)
+    Offer { kind: O_STAT, id: id.to_u8(), rarity: r, amount: STAT_STEP[id] * RARITY_MULT[r.to_u64()] }
+}
+priv fn World.has_beh(w: World, b: u8) -> bool { for s in w.slots { if ABILITY[s.ab.to_u64()].beh == b { return true } }; false }
+priv fn World.has_summons(w: World) -> bool { w.has_beh(B_PET) || w.has_beh(B_TURRET) }
+
+/// A new ability, leaning toward ones that would fuse with something already held.
+priv fn World.roll_new(mut w: World) -> u64 {
+    if w.rnd() < 0.42 {
+        let start = w.dice(FUSIONS)
+        for k in 0..FUSIONS {
+            let f = FUSION[(start + k) % FUSIONS]
+            if f[0] >= 32u8 { continue }
+            let a = w.slot_of(f[0])
+            let b = w.slot_of(f[1])
+            if a != NOBODY && b == NOBODY && !w.banned[f[1].to_u64()] && !w.offered(O_NEW, f[1]) { return f[1].to_u64() }
+            if b != NOBODY && a == NOBODY && !w.banned[f[0].to_u64()] && !w.offered(O_NEW, f[0]) { return f[0].to_u64() }
+        }
+    }
+    for _ in 0..24 {
+        let id = w.dice(BASE_ABILITIES)
+        if w.slot_of(id.to_u8()) == NOBODY && !w.banned[id] && !w.offered(O_NEW, id.to_u8()) { return id }
+    }
+    NOBODY
+}
+
+priv fn World.roll_boon(mut w: World) -> u64 {
+    for _ in 0..40 {
+        let id = w.dice(BOONS)
+        if !w.boons[id] && !w.offered(O_BOON, id.to_u8()) { return id }
+    }
+    NOBODY
+}
+
+pub fn World.roll_offers(mut w: World, kind: u8, luck: u8) {
+    w.offers.clear()
+    w.offer_kind = kind
+    let n: u64 = if w.rnd() < 0.12 + 0.2 * w.stats[LUCK] { 4 } else { 3 }
+    let f = w.ready_fusion()
+    if f != NOBODY && kind != 3u8 { w.offers.push(Offer { kind: O_FUSE, id: f.to_u8(), rarity: 5u8, amount: 0.0 }) }
+    let guard: u64 = 0
+    while w.offers.len() < n && guard < 60 {
+        guard += 1
+        let u = w.rnd()
+        let room = w.slots.len() < SLOTS
+        let hungry = if w.slots.len() < 3 { 0.6 } else { 0.34 }
+        if kind == 3u8 || (kind == 1u8 && u < 0.3) || (kind == 0u8 && w.level % 10u32 == 0u32 && w.offers.len() == 0) {
+            let b = w.roll_boon()
+            if b != NOBODY { w.offers.push(Offer { kind: O_BOON, id: b.to_u8(), rarity: 4u8, amount: 0.0 }); continue }
+        }
+        if room && u < hungry {
+            let id = w.roll_new()
+            if id != NOBODY { w.offers.push(Offer { kind: O_NEW, id: id.to_u8(), rarity: std.num.min(1u8 + luck, 5u8), amount: 1.0 }); continue }
+        }
+        if u < 0.78 && w.slots.len() > 0 {
+            let s = w.dice(w.slots.len())
+            let ab = w.slots[s].ab
+            if w.offered(O_LEVEL, ab) { continue }
+            let r = std.num.min(w.roll_rarity() + luck, 5u8)
+            w.offers.push(Offer { kind: O_LEVEL, id: ab, rarity: r, amount: if r >= 5u8 { 4.0 } else if r >= 3u8 { 3.0 } else if r >= 1u8 { 2.0 } else { 1.0 } })
+            continue
+        }
+        let o = w.roll_stat(luck)
+        if !w.offered(O_STAT, o.id) { w.offers.push(o) }
+    }
+    if w.offers.len() == 0 { w.offers.push(Offer { kind: O_GOLD, id: 0u8, rarity: 0u8, amount: 50.0 }) }
+}
+
+pub fn World.offer_shrine(mut w: World) { w.roll_offers(3u8, 0u8) }
+/// Merchant prices rise with the run.
+pub fn World.offer_shop(mut w: World) {
+    w.roll_offers(2u8, 2u8)
+    for i in 0..w.offers.len() { if w.offers[i].kind == O_GOLD { w.offers[i].amount = 0.0 } }
+}
+pub fn World.shop_price(w: World, o: Offer) -> f32 {
+    if w.offer_kind != 2u8 { return 0.0 }
+    std.f32.round((14.0 + w.time * 0.11) * (1.0 + o.rarity.to_f32() * 0.45))
+}
+
+/// Chests hand out loot immediately, no menu: a jackpot is a feeling, not a form.
+pub fn World.open_chest(mut w: World, grade: f32) {
+    w.sound(23)
+    w.gold += (8.0 + w.time * 0.05) * grade * w.stats[GREED]
+    let f = w.ready_fusion()
+    if f != NOBODY { w.offers.clear(); w.offer_kind = 1u8; w.offers.push(Offer { kind: O_FUSE, id: f.to_u8(), rarity: 5u8, amount: 0.0 }); w.take(0); return }
+    let n: u64 = if grade >= 2.0 { 3 } else if w.rnd() < 0.15 + 0.1 * w.stats[LUCK] { 3 } else { 1 }
+    for _ in 0..n {
+        if w.slots.len() == 0 { break }
+        w.offers.clear()
+        w.offer_kind = 1u8
+        if w.rnd() < 0.55 {
+            let s = w.dice(w.slots.len())
+            let r = std.num.max(1u8, w.roll_rarity())
+            w.offers.push(Offer { kind: O_LEVEL, id: w.slots[s].ab, rarity: r, amount: if r >= 3u8 { 3.0 } else { 2.0 } })
+        } else { let o = w.roll_stat(1u8); w.offers.push(o) }
+        w.take(0)
+    }
+}
+
+/// Accept an offer. Returns whether it could be afforded.
+pub fn World.take(mut w: World, i: u64) -> bool {
+    if i >= w.offers.len() { return false }
+    let o = w.offers[i]
+    let price = w.shop_price(o)
+    if price > w.gold { return false }
+    w.gold -= price
+    let id = o.id.to_u64()
+    match o.kind {
+        O_NEW => { w.slots.push(Slot { ab: o.id, lvl: 1u32, cd: 0.2, ang: 0.0, tick: 0.0, dealt: 0.0, kills: 0u32, born: w.time }) }
+        O_LEVEL => { let s = w.slot_of(o.id); if s != NOBODY { w.slots[s].lvl += o.amount.to_u32() } }
+        O_STAT => { w.stats[id] += o.amount; if id == VITALITY { w.p.hp += o.amount } }
+        O_BOON => { w.boons[id] = true; w.p.hp = std.f32.min(w.p.hp, w.max_hp()) }
+        O_FUSE => { w.fuse(id) }
+        O_GOLD => { w.gold += o.amount }
+        _ => {},
+    }
+    if w.offer_kind == 1u8 { w.note(11.0, o.kind.to_f32() * 1000.0 + o.id.to_f32(), o.rarity.to_f32() * 100.0 + o.amount) }
+    w.offers.clear()
+    w.sound(1)
+    true
+}
+
+priv fn World.fuse(mut w: World, f: u64) {
+    let a = w.slot_of(FUSION[f][0])
+    let b = w.slot_of(FUSION[f][1])
+    if a == NOBODY || b == NOBODY { return }
+    let r = FUSION[f][2]
+    let la = w.slots[a].lvl
+    let lb = w.slots[b].lvl
+    let lvl = std.num.max(2u32, (la + lb) / 2u32 - 1u32)
+    let first = !w.known[r.to_u64()]
+    w.known[r.to_u64()] = true
+    if first { w.embers += 40.0 }
+    // The new ability inherits the older slot and both parents' history.
+    let twin = w.slot_of(r)
+    if twin != NOBODY {
+        // Fusing into something already held feeds it instead.
+        w.slots[twin].lvl += lvl
+        evict(mut w.slots, std.num.max(a, b))
+        evict(mut w.slots, std.num.min(a, b))
+        w.fused += 1u32
+        w.note(2.0, r.to_f32(), 0.0)
+        w.sound(9)
+        return
+    }
+    let keep = std.num.min(a, b)
+    let lose = std.num.max(a, b)
+    let sum = w.slots[a].dealt + w.slots[b].dealt
+    let kills = w.slots[a].kills + w.slots[b].kills
+    w.slots[keep] = Slot { ab: r, lvl: lvl, cd: 0.0, ang: 0.0, tick: 0.0, dealt: sum, kills: kills, born: w.time }
+    evict(mut w.slots, lose)
+    w.fused += 1u32
+    w.note(2.0, r.to_f32(), if first { 1.0 } else { 0.0 })
+    w.p.guard = std.f32.max(w.p.guard, 1.5)
+    w.shake = 1.0
+    w.sound(9)
+    let dmg = 60.0 * w.fury() * w.menace()
+    w.cast(67, Src { slot: LOOSE.to_u8(), ab: 67u8, gen: 2u8, dmg: dmg }, w.p.x, w.p.z)
+    w.burst(w.p.x, w.p.y + 1.0, w.p.z, 260.0, 1.0, ABILITY[r.to_u64()].school.to_f32(), 22.0, 0.4, 1.3, 8.0)
+}

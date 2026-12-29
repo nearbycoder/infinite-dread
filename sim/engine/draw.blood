@@ -1,0 +1,256 @@
+/// Turns the world into draw lists: cull, choose detail, sort instances into (mesh, lod) bins.
+/// The host only copies the result to the GPU and issues one instanced draw per bin.
+namespace dread
+
+pub const MESHES: u64 = 98
+pub const FX_BASE: f32 = 42.0
+pub const PROP_BASE: u64 = 59
+/// Bins: main pass then shadow pass, three details each.
+pub const BINS: u64 = 588
+pub const INST: u64 = 12
+
+pub struct Canvas {
+    raw: Vec<f32>
+    keys: Vec<u32>
+    /// Six frustum planes, eye, quality, shadow reach, crowd share.
+    view: [f32; 32]
+    drawn: u64
+    crowd: u64
+}
+pub fn Canvas.new() -> Canvas { Canvas { raw: Vec.with_capacity(700000), keys: Vec.with_capacity(60000), view: [0.0; 32], drawn: 0, crowd: 0 } }
+
+/// Rough height of each prop, for culling and detail.
+const PROP_H: [f32; 39] = [
+    7.8, 6.9, 6.9, 33.0, 9.1, 4.7, 1.2, 2.2, 8.8, 3.8, 5.5, 3.2, 10.0, 8.8, 1.4, 1.8, 5.3, 4.0, 4.6, 7.1
+    6.0, 4.5, 18.5, 36.0, 37.0, 11.0, 4.0, 3.5, 1.4, 6.0, 4.0, 2.4, 4.8, 9.0, 2.2, 10.8, 6.0, 10.5, 3.2
+]
+
+@inline
+priv fn Canvas.seen(c: Canvas, x: f32, y: f32, z: f32, r: f32) -> bool {
+    for p in 0..5 {
+        let o = p * 4
+        if c.view[o] * x + c.view[o + 1] * y + c.view[o + 2] * z + c.view[o + 3] < -r { return false }
+    }
+    true
+}
+
+/// One thing: `size` is its height in metres after scaling.
+@inline
+priv fn Canvas.add(mut c: Canvas, mesh: u64, size: f32, shade: bool, i: [f32; 12]) {
+    let dx = i[0] - c.view[24]
+    let dy = i[1] - c.view[25]
+    let dz = i[2] - c.view[26]
+    let d = std.f32.sqrt(dx * dx + dy * dy + dz * dz)
+    let q = d / (size * c.view[27])
+    // Smaller than a couple of pixels: gone.
+    if q > 190.0 { return }
+    let lod: u64 = if q < 9.0 { 0 } else if q < 26.0 { 1 } else { 2 }
+    if c.seen(i[0], i[1] + size * 0.5, i[2], size * 0.85) { c.keys.push((mesh * 3 + lod).to_u32()); for v in i { c.raw.push(v) } }
+    if shade {
+        let px = i[0] - c.view[29]
+        let pz = i[2] - c.view[30]
+        let reach = c.view[28] + size
+        if px * px + pz * pz < reach * reach { c.keys.push((MESHES * 3 + mesh * 3 + std.num.min(lod + 1, 2u64)).to_u32()); for v in i { c.raw.push(v) } }
+    }
+}
+
+pub fn Canvas.paint(mut c: Canvas, w: World) {
+    c.raw.clear()
+    c.keys.clear()
+    let t = w.time
+    // Player.
+    if w.p.alive {
+        let v = hyp(w.p.vx, w.p.vz)
+        c.add(34 + w.hero.to_u64(), 2.2, true, [w.p.x, w.p.y, w.p.z, w.p.yaw, 1.0, if v > 0.4 { w.p.gait * 1.35 } else { 0.0 }, w.p.hurt, if w.p.dash_t > 0.0 { 0.0 } else { 0.0 }, 10.0, if w.p.dash_t > 0.0 { 0.7 } else { 0.0 }, if w.p.air { -0.18 } else { v * 0.012 }, std.f32.min(1.0, v / 6.0)])
+    }
+    // The near horde.
+    for i in 0..w.foes.n {
+        let k = w.foes.kind[i].to_u64()
+        let q = CREATURE[k]
+        let rank = w.foes.rank[i]
+        let s = (0.9 + 0.2 * w.foes.seed[i]) * (if rank == 0u8 { 1.0 } else if rank == 1u8 { 1.45 } else { 2.1 })
+        let tint: f32 = 10.0
+        let amt: f32 = 0.0
+        let go = std.f32.min(1.0, hyp(w.foes.vx[i], w.foes.vz[i]) / (q.speed * 0.6))
+        let phase = w.foes.seed[i] * 40.0 + t * q.gait
+        if w.foes.frozen[i] > 0.0 { tint = 1.0; amt = 0.8; phase = w.foes.seed[i] * 40.0 } else if w.foes.burn[i] > 0.5 { tint = 0.0; amt = 0.4 } else if w.foes.toxin[i] > 0.5 { tint = 4.0; amt = 0.35 } else if rank == 1u8 { tint = 9.0; amt = 0.34 } else if rank == 2u8 { tint = 3.0; amt = 0.45 } else if w.foes.chill[i] > 0.15 { tint = 1.0; amt = 0.3 } else if w.foes.shock[i] > 0.3 { tint = 2.0; amt = 0.25 }
+        c.add(k, q.tall * s, true, [w.foes.x[i], w.foes.y[i], w.foes.z[i], w.foes.yaw[i], s, phase, w.foes.flash[i], w.foes.rise[i], tint, amt, 0.0, go])
+    }
+    // Colossi.
+    for b in w.bosses {
+        let q = CREATURE[b.kind.to_u64()]
+        let pace = if b.awake { 1.0 } else { 0.15 }
+        c.add(b.kind.to_u64(), q.tall, true, [b.x, b.y, b.z, b.yaw, 1.0, b.t * q.gait * pace, b.flash * 0.35, 0.0, 0.0, if b.dead > 0.0 { std.f32.min(0.8, b.dead * 0.3) } else if b.burn > 0.1 { 0.12 } else { 0.0 }, if b.dead > 0.0 { b.dead * 0.1 } else { 0.0 }, pace])
+    }
+    // Servants.
+    for p in w.pets {
+        let a = ABILITY[p.ab.to_u64()]
+        let m = a.mesh.to_u64()
+        let fade = std.f32.min(1.0, p.life * 2.0) * std.f32.min(1.0, 0.3 + p.t * 4.0)
+        let v = hyp(p.vx, p.vz)
+        if m == 52 || m == 51 {
+            let lunge = if m == 51 { std.f32.max(0.0, 1.0 - p.t * 3.0) } else { 0.0 }
+            c.add(m, 1.4, true, [p.x, p.y + 1.6 + 0.3 * std.f32.sin(t * 3.0 + p.seed * 9.0) - lunge * 0.7, p.z, p.yaw, if m == 51 { 1.5 } else { 0.9 }, t * 9.0, 0.0, 0.0, a.school.to_f32(), if m == 51 { 0.5 } else { 0.1 }, if m == 51 { 0.4 + lunge } else { 0.0 }, 1.0])
+        } else if m == 53 { c.add(m, 1.3, true, [p.x, p.y, p.z, p.yaw, 1.1, t * 5.0, 0.0, 0.0, 6.0, 0.08, 0.0, 1.0]) } else {
+            let q = CREATURE[m]
+            let s = (if a.radius > 3.0 { 1.35 } else { 1.0 }) * (0.92 + p.seed * 0.16)
+            c.add(m, q.tall * s, true, [p.x, p.y, p.z, p.yaw, s, p.seed * 30.0 + t * q.gait, 0.0, if fade < 1.0 { fade - 1.0 } else { 0.0 }, if a.school == 7u8 { 7.0 } else { a.school.to_f32() }, 0.6, 0.0, std.f32.min(1.0, v / 3.0)])
+        }
+    }
+    // Projectiles.
+    for i in 0..w.shots.n {
+        let a = ABILITY[w.shots.ab[i].to_u64()]
+        let m = a.mesh.to_u64()
+        let r = w.shots.r[i]
+        let spin = m == 46 || m == 47 || m == 44
+        let size: f32 = if m == 43 { r * 1.7 } else if m == 46 || m == 50 { r } else { r * 1.6 }
+        c.add(m, std.f32.max(0.7, r), false, [w.shots.x[i], w.shots.y[i], w.shots.z[i], if spin { t * 15.0 } else { std.f32.atan2(w.shots.vx[i], w.shots.vz[i]) }, size, t * 14.0 + i.to_f32(), 0.0, 0.0, a.school.to_f32(), 1.0, 0.0, 1.0])
+    }
+    for i in 0..w.darts.n {
+        let r = w.darts.r[i]
+        c.add(42, r * 2.0, false, [w.darts.x[i], w.darts.y[i], w.darts.z[i], t * 3.0, r * 2.1, t * 8.0, 0.0, 0.0, w.darts.tint[i], 1.0, 0.0, 1.0])
+    }
+    // Orbits.
+    for s in w.slots {
+        let a = ABILITY[s.ab.to_u64()]
+        if a.beh != B_ORBIT || !w.p.alive { continue }
+        let f = w.shape_of(s)
+        for i in 0..f.count {
+            let p = orbit_spot(w, s, a, f, i)
+            let r = a.radius * f.area
+            let m = a.mesh.to_u64()
+            c.add(m, r * 2.0, false, [p.0, w.ground(p.0, p.1) + 1.1 + r * 0.3, p.1, if m == 44 || m == 47 { t * 9.0 } else { t * 2.0 }, if m == 42 { r * 0.78 } else { r * 1.1 }, t * 6.0, 0.0, 0.0, a.school.to_f32(), 1.0, 0.0, 1.0])
+        }
+    }
+    for q in w.zones {
+        match q.kind {
+            A_STRIKE => {
+                let a = ABILITY[q.src.ab.to_u64()]
+                if a.special >= 0.0 && a.school != 2u8 && -q.t < q.tick {
+                    let up = -q.t * 62.0
+                    let y = w.ground(q.x, q.z)
+                    c.add(a.mesh.to_u64(), q.r, false, [q.x - up * 0.35, y + up, q.z + up * 0.2, t * 5.0, q.r * 0.42, t * 6.0, 0.0, 0.0, q.tint, if a.mesh == 49u8 && q.tint < 0.5 { 0.62 } else { 1.0 }, if a.mesh == 43u8 { 1.4 } else { 0.0 }, 1.0])
+                }
+            }
+            A_VORTEX => {
+                let a = ABILITY[q.src.ab.to_u64()]
+                let y = w.ground(q.x, q.z)
+                let grow = std.f32.min(1.0, q.t * 3.0)
+                if a.mesh == 58u8 { c.add(58, q.r * 2.4, false, [q.x, y, q.z, t * 7.0, std.f32.min(q.r * 0.5, 2.6 + q.r * 0.12) * grow, t * 9.0, 0.0, 0.0, q.tint, 0.97, 0.0, 1.0]) } else { c.add(42, q.r, false, [q.x, y + 1.6 + std.f32.min(q.r * 0.35, 5.0), q.z, t, std.f32.min(q.r * 0.62, 2.6 + q.r * 0.14) * grow, t * 2.0, 0.0, 0.0, if q.src.ab == 22u8 { 3.0 } else { q.tint }, if q.src.ab == 22u8 { -1.0 } else { 1.0 }, 0.0, 1.0]) }
+            }
+            _ => {},
+        }
+    }
+    for i in 0..w.gems.n {
+        let k = w.gems.kind[i].to_u64()
+        let v = w.gems.val[i]
+        let bob = 0.25 + 0.15 * std.f32.sin(t * 3.0 + i.to_f32())
+        let mesh = if k == 4 { PROP_BASE + 28 } else { 54 + k }
+        let s = if k == 4 { 1.1 } else if k == 0 { std.f32.min(2.4, 0.8 + std.f32.sqrt(v) * 0.13) } else { 1.2 }
+        // Experience grades by value: green, blue, violet, gold.
+        let tint: f32 = if k == 0 { if v < 4.0 { 12.0 } else if v < 25.0 { 1.0 } else if v < 150.0 { 3.0 } else { 9.0 } } else { 9.0 }
+        c.add(mesh, 0.8 * s, false, [w.gems.x[i], w.gems.y[i] + (if k == 4 { 0.0 } else { bob }), w.gems.z[i], t * 2.0 + i.to_f32(), s, 0.0, 0.0, 0.0, tint, if k == 0 { 1.0 } else { 0.25 }, 0.0, 0.0])
+    }
+    // Interactive landmarks vanish once used.
+    for p in w.places {
+        if p.used { continue }
+        if p.kind == P_CHEST { c.add(PROP_BASE + 28, 1.6, true, [p.x, p.y, p.z, p.x, 1.3, 0.0, 0.0, 0.0, 9.0, 0.22, 0.0, 0.0]) } else if p.kind == P_RIFT { c.add(PROP_BASE + 29, 7.0, true, [p.x, p.y, p.z, p.x, 1.4, t, 0.0, 0.0, 3.0, 0.35, 0.0, 1.0]) }
+    }
+    for s in 0..CHUNKS {
+        if w.chunk_tag[s] < 0i64 { continue }
+        for k in 0..w.chunk_n[s].to_u64() {
+            let q = w.props[s * CHUNK_PROPS + k]
+            let m = q.mesh.to_u64()
+            c.add(PROP_BASE + m, PROP_H[m] * q.scale, true, [q.x, q.y, q.z, q.yaw, q.scale, t + q.x * 0.3 + q.z * 0.2, 0.0, 0.0, 10.0, 0.0, 0.0, 1.0])
+        }
+    }
+    // Distant armies, drawn as individuals nobody is simulating.
+    let share = c.view[31]
+    let army: u64 = 0
+    if share > 0.0 {
+        for h in w.hordes {
+            let d = hyp(h.x - w.p.x, h.z - w.p.z)
+            if d > 760.0 || h.count < 1.0 { continue }
+            let wide = std.f32.sqrt(h.count) * 0.72 + 4.0
+            if !c.seen(h.x, w.far_ground(h.x, h.z), h.z, wide + 14.0) { continue }
+            let thin = share * (if d < 420.0 { 1.0 } else { 0.5 })
+            let n = std.num.min((h.count * thin).to_u64(), 1600u64)
+            let q = CREATURE[h.foe.to_u64()]
+            let yaw = std.f32.atan2(h.tx - h.x, h.tz - h.z)
+            for k in 0..n {
+                let e = hash2(k.to_i32(), 3i32, h.seed)
+                let r = std.f32.sqrt(unit_of(e)) * wide
+                let a = unit_of(e * 1u32 ^ (e >> 9u32)) * 6.2832
+                let x = h.x + std.f32.cos(a) * r
+                let z = h.z + std.f32.sin(a) * r
+                let inside = std.f32.abs(x - w.p.x) < 214.0 && std.f32.abs(z - w.p.z) < 214.0
+                let y = if inside { w.ground(x, z) } else { w.far_ground(x, z) }
+                c.add(h.foe.to_u64(), q.tall * 1.6, false, [x, std.f32.max(y, SEA - 0.8), z, yaw, 1.0, r + t * q.gait, 0.0, 0.0, 10.0, 0.0, 0.0, 1.0])
+            }
+            army += n
+        }
+    }
+    c.crowd = army
+    c.drawn = c.keys.len()
+}
+
+/// Counting sort into the host's buffers. `bins` receives (first, count) pairs.
+pub fn Canvas.sort(c: Canvas, mut out: [f32], mut bins: [u32]) -> u64 {
+    for b in mut bins { b = 0u32 }
+    let n = std.num.min(c.keys.len(), out.len() / INST)
+    for i in 0..n { bins[c.keys[i].to_u64() * 2 + 1] += 1u32 }
+    let sum: u32 = 0
+    for b in 0..BINS { bins[b * 2] = sum; sum += bins[b * 2 + 1]; bins[b * 2 + 1] = 0u32 }
+    for i in 0..n {
+        let k = c.keys[i].to_u64() * 2
+        let at = (bins[k] + bins[k + 1]).to_u64() * INST
+        bins[k + 1] += 1u32
+        for v in 0..INST { out[at + v] = c.raw[i * INST + v] }
+    }
+    n
+}
+
+/// Same shape as `force` but without rolling dice, so what is drawn is steady.
+pub fn World.shape_of(w: World, q: Slot) -> Force {
+    let a = ABILITY[q.ab.to_u64()]
+    let l = q.lvl.to_f32()
+    let extra = (if q.lvl >= 3u32 { 1.0 } else { 0.0 }) + (if q.lvl >= 5u32 { 1.0 } else { 0.0 }) + (if q.lvl >= 7u32 { 1.0 } else { 0.0 }) + std.f32.floor(std.f32.max(0.0, l - 8.0) / 3.0)
+    let n = a.count + (if a.count >= 3.0 { extra * 1.5 } else { extra }) + w.stats[MULTI] * std.f32.max(1.0, a.count * 0.34)
+    let still = if w.boons[BO_STILLNESS] { 1.0 + 0.7 * std.f32.min(1.0, w.p.still / 2.5) } else { 1.0 }
+    Force { dmg: 0.0, count: std.num.min(std.num.max(n.to_u64(), 1u64), 60u64), area: (1.0 + 0.055 * (std.f32.min(l, 20.0) - 1.0)) * std.f32.sqrt(w.stats[AREA]) * std.f32.sqrt(still), dur: 1.0, vel: 1.0, pierce: 0i32 }
+}
+
+/// Ground decals, eight floats each: x, z, radius, kind, tint, progress, angle, length.
+/// Kinds: 0 nova edge, 1 pool, 2 swirl, 3 friendly mark, 4 hostile telegraph, 5 scorch, 6 aura,
+/// 7 place circle, 8 beam, 9 colossus shadow.
+pub fn World.decals(w: World, mut out: [f32]) -> u64 {
+    let n: u64 = 0
+    let max = out.len() / 8 - 1
+    for q in w.zones {
+        if n >= max { return n }
+        let v: [f32; 8] = match q.kind {
+            A_NOVA => { if q.t <= 0.0 { continue }; [q.x, q.z, std.f32.min(q.r, q.t * q.q), 0.0, q.tint, q.t * q.q / q.r, 0.0, q.r] }
+            A_ZONE => [q.x, q.z, q.r, 1.0, q.tint, q.t / q.life, 0.0, std.f32.min(1.0, q.t * 5.0) * std.f32.min(1.0, (q.life - q.t) * 3.0)]
+            A_VORTEX => [q.x, q.z, q.r * 1.5, 2.0, if q.src.ab == 22u8 { 3.0 } else { q.tint }, q.t / q.life, w.time * 3.0, 1.0]
+            A_STRIKE => [q.x, q.z, q.r, 3.0, q.tint, std.f32.clamp(1.0 + q.t / std.f32.max(0.1, q.tick), 0.0, 1.0), 0.0, 1.0]
+            A_BEAM => [q.x, q.z, q.vz, 8.0, q.tint, q.t / q.life, q.q, q.r]
+            A_DOOM => [q.x, q.z, q.r, 4.0, q.tint, q.t / q.life, 0.0, 1.0]
+            _ => [q.x, q.z, q.r, 5.0, q.tint, q.t / q.life, 0.0, 1.0]
+        }
+        for k in 0..8 { out[n * 8 + k] = v[k] }
+        n += 1
+    }
+    for s in w.slots {
+        let a = ABILITY[s.ab.to_u64()]
+        if a.beh == B_AURA && n < max && w.p.alive { let v: [f32; 8] = [w.p.x, w.p.z, a.radius * w.shape_of(s).area, 6.0, a.school.to_f32(), std.f32.fract(w.time * 0.5), w.time, 1.0]; for k in 0..8 { out[n * 8 + k] = v[k] }; n += 1 }
+    }
+    for p in w.places {
+        let r = place_reach(p.kind)
+        if r <= 0.0 || p.used || p.kind == P_REFUGE || p.cd > 0.0 || hyp(p.x - w.p.x, p.z - w.p.z) > 110.0 { continue }
+        if n >= max { return n }
+        let v: [f32; 8] = [p.x, p.z, r, 7.0, if p.kind == P_RIFT { 3.0 } else if p.kind == P_WAYSTONE { 1.0 } else { 9.0 }, p.hold / place_time(p.kind), w.time * 0.3, 1.0]
+        for k in 0..8 { out[n * 8 + k] = v[k] }
+        n += 1
+    }
+    n
+}

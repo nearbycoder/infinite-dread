@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>dread: render bench</title><style>html,body{margin:0;height:100%;background:#000}canvas{width:100vw;height:100vh;display:block}</style><canvas id="c"></canvas>
+<script type="module">
+import { Sim, H, DO } from '../src/sim.js'; import { Renderer, createGpu } from '../src/gpu.js'; import { fetchBytes, packMeshes } from '../src/assets.js'; import { mood } from '../src/env.js'; import { Camera } from '../src/camera.js'
+const Q = new URLSearchParams(location.search), root = '../'
+try {
+const names = ['common','light','terrain','mesh','grass','sky','water','decal','particle','arc','splat','post','digits']
+const [g, wasm, packs, sh] = await Promise.all([createGpu(), fetchBytes(root+'assets/dread.wasm').then(b => WebAssembly.compile(b)), Promise.all(['creatures','heroes','props'].map(n => fetchBytes(root+`assets/${n}.glb`))), Promise.all(names.map(n => fetch(root+`shaders/${n}.wgsl`).then(r => r.text())))])
+const mesh = packMeshes(packs), R = new Renderer(g, c, Object.fromEntries(names.map((n,i)=>[n,sh[i]])), mesh, Q.get('q') ?? 'high')
+const s = await Sim.open(wasm, { seed: +(Q.get('seed') ?? 7), hero: +(Q.get('hero') ?? 0), mode: +(Q.get('mode') ?? 6) }); s.overview(0,512); R.uploadFar(s)
+const cam = new Camera(), st = {}; let clock = 1
+window.D = { s, R, cam, H, DO, mesh, fast: 0, move: [0,0], fill(){ let k; while ((k = s.nextTile()) >= 0) R.uploadTile(s,k); while (s.scatter(64)); },
+  frames: 0, simMs: 0, cpuMs: 0,
+  step(n, dt = 1/60){ for (let i=0;i<n;i++){ const h=s.hud(); if (h[H.offers]) s.do(DO.take,0); s.step(dt, ...D.move); clock += dt; R.spawn(s.drain(0).slice(), clock); R.addArcs(s.drain(1).slice()); R.addNumbers(s.drain(3).slice()); R.arcs.forEach(a=>a.t+=i<n-1?dt:0); R.nums.forEach(a=>a.t+=i<n-1?dt:0); if (i%4==0){const k=s.nextTile(); if(k>=0) R.uploadTile(s,k); s.scatter(2)} } },
+  draw(dt = 1/60){ const h = s.hud().slice(), p=[h[H.x],h[H.y],h[H.z]]; const v = D.view ?? cam.update(p,null,dt,{shake:h[H.shake],ground:(x,z)=>{const a=s.f32(s.far[0]),i=Math.round((x+2048)/8),j=Math.round((z+2048)/8);return a[j*512+i]+1}}); R.frame(s, v, {...mood(h,H,clock,st),...D.env}, p, clock, dt); return h } }
+D.fill(); D.draw(); window.ready = true
+if (Q.has('run')) { let last = performance.now(); const f = (t) => { const dt=Math.min(.05,Math.max(.001,(t-last)/1000)); last=t; const a=performance.now(); D.step(1,dt); const b=performance.now(); D.draw(dt); D.simMs+=b-a; D.cpuMs+=performance.now()-b; D.frames++; requestAnimationFrame(f) }; requestAnimationFrame(f) }
+} catch (e) { console.error(e.stack ?? e); window.failed = String(e) }
+</script>

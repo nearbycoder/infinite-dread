@@ -1,0 +1,260 @@
+/// The modelling kit: Bloodshot geometry plus the three things a horde renderer needs per
+/// vertex: painted colour, emissive strength, and a rig tag (which limb, about which pivot).
+/// The game animates limbs in the vertex shader from that tag, so ten thousand creatures walk
+/// with no skeleton, no skinning palette and no per-entity CPU work.
+namespace forge
+
+/// Rig tags understood by web/shaders/scene.wgsl `animate`.
+pub const STILL: f32 = 0.0
+pub const LEG_L: f32 = 1.0
+pub const LEG_R: f32 = 2.0
+pub const ARM_L: f32 = 3.0
+pub const ARM_R: f32 = 4.0
+pub const HEAD: f32 = 5.0
+pub const WING_L: f32 = 6.0
+pub const WING_R: f32 = 7.0
+pub const TAIL: f32 = 8.0
+pub const BUG_A: f32 = 9.0
+pub const BUG_B: f32 = 10.0
+pub const SPINE: f32 = 11.0
+pub const SPIN: f32 = 12.0
+pub const FLOAT: f32 = 13.0
+pub const LEAF: f32 = 14.0
+pub const JAW: f32 = 15.0
+pub const CAPE: f32 = 16.0
+pub const ORBIT: f32 = 17.0
+
+pub struct Kit {
+    m: bloodshot.Mesh3D
+    /// rgb (linear) + emissive, four per vertex.
+    col: Vec<f32>
+    /// rig tag + pivot xyz, four per vertex.
+    rig: Vec<f32>
+    lod: u64
+    seed: u32
+    paint: bloodshot.V3
+    glow: f32
+    part: f32
+    pivot: bloodshot.V3
+    /// Per-vertex colour noise, hides the lack of textures.
+    grit: f32
+}
+
+pub fn Kit.new(lod: u64, seed: u32) -> Kit {
+    Kit {
+        m: bloodshot.Mesh3D {}, col: [], rig: [], lod: lod, seed: seed * 2654435u32 + 77u32
+        paint: v(0.5, 0.5, 0.5), glow: 0.0, part: STILL, pivot: v(0.0, 0.0, 0.0), grit: 0.12
+    }
+}
+
+@inline pub fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+
+/// `0xRRGGBB` sRGB to linear.
+pub fn hex(c: u32) -> bloodshot.V3 {
+    bloodshot.V3.srgb(((c >> 16u32) & 255u32).to_u8(), ((c >> 8u32) & 255u32).to_u8(), (c & 255u32).to_u8())
+}
+
+@overflow(wrap)
+pub fn Kit.rnd(mut k: Kit) -> f32 {
+    k.seed = k.seed * 1664525u32 + 1013904223u32
+    let s = k.seed ^ (k.seed >> 15u32)
+    (s & 0xffffffu32).to_f32() / 16777216.0
+}
+pub fn Kit.range(mut k: Kit, a: f32, b: f32) -> f32 { a + (b - a) * k.rnd() }
+
+pub fn Kit.ink(mut k: Kit, c: u32) { k.paint = hex(c); k.glow = 0.0 }
+pub fn Kit.lit(mut k: Kit, c: u32, glow: f32) { k.paint = hex(c); k.glow = glow }
+pub fn Kit.on(mut k: Kit, part: f32, pivot: bloodshot.V3) { k.part = part; k.pivot = pivot }
+pub fn Kit.fine(k: Kit) -> bool { k.lod == 0u64 }
+pub fn Kit.mid(k: Kit) -> bool { k.lod < 2u64 }
+
+pub fn Kit.sides(k: Kit, n: u64) -> u64 {
+    if k.lod == 0u64 { return n }
+    if k.lod == 1u64 { return std.num.max(4u64, n * 6 / 10) }
+    if n > 10u64 { 6u64 } else { 3u64 }
+}
+
+/// Tag every vertex added since the last seal.
+pub fn Kit.seal(mut k: Kit) {
+    let from = k.col.len() / 4
+    for i in from..k.m.positions.len() {
+        let g = 1.0 + (k.rnd() - 0.5) * 2.0 * k.grit
+        k.col.push(k.paint.x * g)
+        k.col.push(k.paint.y * g)
+        k.col.push(k.paint.z * g)
+        k.col.push(k.glow)
+        k.rig.push(k.part)
+        k.rig.push(k.pivot.x)
+        k.rig.push(k.pivot.y)
+        k.rig.push(k.pivot.z)
+    }
+}
+
+pub fn rot(o: bloodshot.V3, rx: f32, ry: f32, rz: f32) -> bloodshot.Transform3D {
+    let t = bloodshot.Transform3D.at(o)
+    t = t.rotated_about(v(0.0, 0.0, 1.0), rz)
+    t = t.rotated_about(v(1.0, 0.0, 0.0), rx)
+    t.rotated_about(v(0.0, 1.0, 0.0), ry)
+}
+
+/// Ellipsoid. `big` buys one more subdivision.
+pub fn Kit.ball(mut k: Kit, c: bloodshot.V3, rx: f32, ry: f32, rz: f32, big: bool = false) {
+    let sub: u32 = if k.lod == 0u64 { if big { 2u32 } else { 1u32 } } else if k.lod == 1u64 && big { 1u32 } else { 0u32 }
+    let s = bloodshot.Mesh3D.icosphere(1.0, sub)
+    k.m.push_mesh(s, bloodshot.Transform3D.at(c).scaled(rx, ry, rz))
+    k.seal()
+}
+
+/// Lumpy rock: a displaced icosphere with hard facets.
+pub fn Kit.rock(mut k: Kit, c: bloodshot.V3, rx: f32, ry: f32, rz: f32, rough: f32, big: bool = false) {
+    let sub: u32 = if k.lod == 0u64 { if big { 3u32 } else { 2u32 } } else if k.lod == 1u64 { if big { 2u32 } else { 1u32 } } else { 0u32 }
+    let s = bloodshot.Mesh3D.icosphere(1.0, sub)
+    let ph = k.range(0.0, 50.0)
+    let f = bloodshot.Mesh3D {}
+    for t in 0..s.indices.len() / 3 {
+        let p: [bloodshot.V3; 3] = [v(0.0, 0.0, 0.0); 3]
+        for j in 0..3 {
+            let q = s.positions[s.indices[t * 3 + j].to_u64()]
+            let n = std.f32.sin(q.x * 2.7 + ph) * std.f32.cos(q.y * 3.1 + ph * 1.7) + 0.6 * std.f32.sin(q.z * 5.3 + q.x * 4.1 + ph) + 0.35 * std.f32.sin(q.y * 9.1 + q.z * 7.3)
+            let r = 1.0 + rough * n * 0.5
+            p[j] = v(c.x + q.x * r * rx, c.y + q.y * r * ry, c.z + q.z * r * rz)
+        }
+        flat_tri(mut f, p[0], p[1], p[2])
+    }
+    k.m.push_mesh(f, bloodshot.Transform3D {})
+    k.seal()
+}
+
+pub fn flat_tri(mut m: bloodshot.Mesh3D, a: bloodshot.V3, b: bloodshot.V3, c: bloodshot.V3) {
+    let n = b.sub(a).cross(c.sub(a))
+    if n.length() < 0.0000001 { return }
+    let u = n.unit()
+    let i = m.positions.len()
+    m.vertex(a, u, 0.0, 0.0)
+    m.vertex(b, u, 0.0, 0.0)
+    m.vertex(c, u, 0.0, 0.0)
+    m.triangle(i, i + 1, i + 2)
+}
+
+pub fn Kit.limb(mut k: Kit, a: bloodshot.V3, b: bloodshot.V3, r0: f32, r1: f32, sides: u64 = 7) {
+    k.m.push_tube(a, b, bloodshot.TubeOptions { r0: r0, r1: r1, segments: k.sides(sides), cap: k.lod < 2u64 })
+    k.seal()
+}
+pub fn Kit.spike(mut k: Kit, a: bloodshot.V3, b: bloodshot.V3, r: f32) { k.limb(a, b, r, 0.0, 5) }
+
+/// A tapered barrel squashed in Z about its own axis: torsos, skirts, towers.
+pub fn Kit.barrel(mut k: Kit, c: bloodshot.V3, h: f32, r0: f32, r1: f32, flat: f32, sides: u64 = 9) {
+    let t = bloodshot.Mesh3D {}
+    t.push_tube(v(0.0, 0.0, 0.0), v(0.0, h, 0.0), bloodshot.TubeOptions { r0: r0, r1: r1, segments: k.sides(sides), cap: true })
+    k.m.push_mesh(t, bloodshot.Transform3D.at(c).scaled(1.0, 1.0, flat))
+    k.seal()
+}
+
+pub fn Kit.block(mut k: Kit, c: bloodshot.V3, w: f32, h: f32, d: f32, rx: f32 = 0.0, ry: f32 = 0.0, rz: f32 = 0.0) {
+    let xf = rot(c, rx, ry, rz)
+    if k.lod == 0u64 {
+        let r = std.f32.min(w, std.f32.min(h, d)) * 0.12
+        k.m.push_beveled_box(v(w, h, d), r, 1u64, xf)
+    } else {
+        k.m.push_box_xform(v(w, h, d), xf, 1.0)
+    }
+    k.seal()
+}
+
+/// Two-sided flat polygon fan: wings, banners, leaves, blades.
+pub fn Kit.fin(mut k: Kit, pts: [bloodshot.V3]) {
+    let f = bloodshot.Mesh3D {}
+    for i in 1..pts.len() - 1 {
+        flat_tri(mut f, pts[0], pts[i], pts[i + 1])
+        flat_tri(mut f, pts[0], pts[i + 1], pts[i])
+    }
+    k.m.push_mesh(f, bloodshot.Transform3D {})
+    k.seal()
+}
+
+pub fn Kit.turned(mut k: Kit, o: bloodshot.V3, profile: [bloodshot.Profile3D], sides: u64) {
+    let l = bloodshot.Mesh3D.lathe_profile(profile, bloodshot.LatheOptions { segments: k.sides(sides).to_u32(), crease_deg: 30.0 })
+    k.m.push_mesh(l, bloodshot.Transform3D.at(o))
+    k.seal()
+}
+
+pub fn Kit.hoop(mut k: Kit, xf: bloodshot.Transform3D, major: f32, minor: f32, seg: u64 = 18) {
+    let t = bloodshot.mesh_torus(major, minor, std.num.max(6u64, k.sides(seg)), if k.lod == 0u64 { 5u64 } else { 3u64 })
+    k.m.push_mesh(t, xf)
+    k.seal()
+}
+
+/// A jointed limb through a list of points.
+pub fn Kit.chain(mut k: Kit, pts: [bloodshot.V3], r0: f32, r1: f32, sides: u64 = 6) {
+    let n = pts.len() - 1
+    for i in 0..n {
+        let a = i.to_f32() / n.to_f32()
+        let b = (i + 1).to_f32() / n.to_f32()
+        k.limb(pts[i], pts[i + 1], std.f32.lerp(r0, r1, a), std.f32.lerp(r0, r1, b), sides)
+        if i > 0u64 && k.fine() {
+            let r = std.f32.lerp(r0, r1, a) * 1.06
+            k.ball(pts[i], r, r, r)
+        }
+    }
+}
+
+/// Bake ambient occlusion into vertex colour. The mesh is rasterised into a coarse occupancy
+/// grid and each vertex marches a cosine fan through it: linear in vertices, no BVH.
+pub fn Kit.occlude(mut k: Kit, strength: f32, ground: bool) {
+    let N: u64 = 40
+    let b = bloodshot.mesh_bounds(k.m)
+    let lo = b.0
+    let size = b.1.sub(b.0)
+    let span = std.f32.max(size.x, std.f32.max(size.y, size.z)) * 1.02 + 0.0001
+    let cell = span / N.to_f32()
+    let grid: Vec<u8> = Vec.filled(N * N * N, 0u8)
+    for t in 0..k.m.indices.len() / 3 {
+        let a = k.m.positions[k.m.indices[t * 3].to_u64()]
+        let e = k.m.positions[k.m.indices[t * 3 + 1].to_u64()].sub(a)
+        let f = k.m.positions[k.m.indices[t * 3 + 2].to_u64()].sub(a)
+        let steps = std.num.min(40u64, (std.f32.max(e.length(), f.length()) / cell * 1.5).to_u64() + 1)
+        for i in 0..steps + 1 {
+            for j in 0..steps + 1 - i {
+                let s = i.to_f32() / steps.to_f32()
+                let u = j.to_f32() / steps.to_f32()
+                let p = a.add(e.mul(s)).add(f.mul(u)).sub(lo)
+                let x = std.num.min(N - 1, (p.x / cell).to_u64())
+                let y = std.num.min(N - 1, (p.y / cell).to_u64())
+                let z = std.num.min(N - 1, (p.z / cell).to_u64())
+                grid[x + N * (y + N * z)] = 1u8
+            }
+        }
+    }
+    for i in 0..k.m.positions.len() {
+        if k.col[i * 4 + 3] > 0.05 { continue }
+        let p = k.m.positions[i]
+        let n = k.m.normals[i]
+        let hit: f32 = 0.0
+        for r in 0..18 {
+            let g = r.to_f32()
+            let z = 1.0 - 2.0 * (g + 0.5) / 18.0
+            let q = std.f32.sqrt(1.0 - z * z)
+            let a = g * 2.39996
+            let d = v(q * std.f32.cos(a), z, q * std.f32.sin(a)).add(n.mul(1.05)).unit()
+            for s in 2..9 {
+                let w = p.add(n.mul(cell * 0.9)).add(d.mul(cell * s.to_f32() * 0.95)).sub(lo)
+                if ground && w.y < 0.0 { hit += 0.5; break }
+                if w.x < 0.0 || w.y < 0.0 || w.z < 0.0 { break }
+                let x = (w.x / cell).to_u64()
+                let y = (w.y / cell).to_u64()
+                let zz = (w.z / cell).to_u64()
+                if x >= N || y >= N || zz >= N { break }
+                if grid[x + N * (y + N * zz)] == 1u8 { hit += 1.0 - s.to_f32() * 0.08; break }
+            }
+        }
+        let ao = 1.0 - strength * std.f32.min(1.0, hit / 13.0)
+        k.col[i * 4] *= ao
+        k.col[i * 4 + 1] *= ao
+        k.col[i * 4 + 2] *= ao
+    }
+}
+
+/// A repeat count per level of detail.
+pub fn Kit.by(k: Kit, fine: u64, mid: u64, low: u64) -> u64 {
+    if k.lod == 0u64 { fine } else if k.lod == 1u64 { mid } else { low }
+}

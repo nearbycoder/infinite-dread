@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Play Infinite Dread</title>
+<meta name="description" content="An open-world horde survival game that runs in your browser."><meta name="theme-color" content="#0b090c"><link rel="icon" href="../icon.svg"><link rel="manifest" href="../manifest.webmanifest">
+<link rel="preload" href="../fonts/GrenzeGotisch-700.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="../game.css"></head>
+<body><canvas id="view" tabindex="-1" aria-label="Game view"></canvas><div id="hud" aria-hidden="true"></div><div id="banner" aria-live="polite"></div><div id="toasts"></div>
+<div id="touch"><button data-k="dash" aria-label="Dash">Dash</button><button data-k="jump" aria-label="Jump">Jump</button><button data-k="pause" aria-label="Pause">II</button></div>
+<main id="screen"></main><pre id="perf"></pre><div id="load"><h1>Infinite Dread</h1><div><i></i></div><p role="status">Opening</p></div><noscript>Infinite Dread needs JavaScript and WebGPU.</noscript>
+<script type="module">import { launch } from '../src/main.js'; launch()</script></body></html>

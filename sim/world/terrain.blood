@@ -1,0 +1,237 @@
+/// The ground. `sample` answers height and surface for any point; everything else caches it.
+///
+/// Two toroidal height fields feed the renderer: a 512 m window at 1 m per texel that scrolls with
+/// the player in 32 m tiles, and a static 4 km overview at 8 m per texel for the horizon.
+namespace dread
+
+pub const FIELD: u64 = 512
+pub const TILE: u64 = 32
+pub const TILES: u64 = 16
+pub const SEA: f32 = 0.0
+
+@derive(Copy)
+pub struct Ground {
+    h: f32
+    /// Index of the strongest region and its weight.
+    zone_id: u64
+    weight: f32
+    road: f32
+    plaza: f32
+    vein: f32
+}
+
+@derive(Copy)
+pub struct Blend { w: [f32; 10], top: u64 }
+
+@inline
+priv fn chan(c: u32, s: u32) -> f32 {
+    let v = ((c >> s) & 255u32).to_f32() / 255.0
+    v * v
+}
+
+pub fn blend_at(x: f32, z: f32, seed: u32) -> Blend {
+    let wx = x + noise(x * 0.004, z * 0.004, seed + 11u32) * 130.0 + noise(x * 0.017, z * 0.017, seed + 12u32) * 26.0
+    let wz = z + noise(x * 0.004, z * 0.004, seed + 13u32) * 130.0 + noise(x * 0.017, z * 0.017, seed + 14u32) * 26.0
+    let d: [f32; 10] = [0.0; 10]
+    let best: f32 = 1000000.0
+    let top: u64 = 0
+    for i in 0..REGIONS {
+        d[i] = hyp(wx - REGION[i].x, wz - REGION[i].z)
+        if d[i] < best { best = d[i]; top = i }
+    }
+    let w: [f32; 10] = [0.0; 10]
+    let sum: f32 = 0.0
+    for i in 0..REGIONS {
+        let k = 1.0 - (d[i] - best) / 170.0
+        if k > 0.0 { w[i] = k * k; sum += w[i] }
+    }
+    for i in 0..REGIONS { w[i] /= sum }
+    Blend { w: w, top: top }
+}
+
+/// Distance to the nearest of the old king's roads (centre to every region), 1 on the crown.
+priv fn road_at(x: f32, z: f32, seed: u32) -> f32 {
+    let jx = x + noise(x * 0.012, z * 0.012, seed + 21u32) * 34.0
+    let jz = z + noise(x * 0.012, z * 0.012, seed + 22u32) * 34.0
+    let best: f32 = 100000.0
+    for i in 1..REGIONS {
+        let bx = REGION[i].x
+        let bz = REGION[i].z
+        let t = std.f32.clamp((jx * bx + jz * bz) / (bx * bx + bz * bz), 0.0, 1.0)
+        let dx = jx - bx * t
+        let dz = jz - bz * t
+        let d = dx * dx + dz * dz
+        if d < best { best = d }
+    }
+    1.0 - smooth(2.2, 5.2, std.f32.sqrt(best))
+}
+
+/// Height without any flattening: what the land wanted to be.
+pub fn wild_height(x: f32, z: f32, b: Blend, seed: u32) -> f32 {
+    let base: f32 = 0.0
+    let roll: f32 = 0.0
+    let ridge: f32 = 0.0
+    for i in 0..REGIONS {
+        let w = b.w[i]
+        if w > 0.0 {
+            base += REGION[i].base * w
+            roll += REGION[i].roll * w
+            ridge += REGION[i].ridge * w
+        }
+    }
+    let h = base + roll * fbm(x * 0.0052, z * 0.0052, seed, 5)
+    if ridge > 0.5 { h += ridge * (ridged(x * 0.0044, z * 0.0044, seed, 4) - 0.35) }
+    let r = std.f32.max(std.f32.abs(x), std.f32.abs(z))
+    h + smooth(1820.0, 2040.0, r) * (150.0 + 80.0 * noise(x * 0.011, z * 0.011, seed + 3u32))
+}
+
+pub fn World.sample(w: World, x: f32, z: f32) -> (Ground, Blend) {
+    let b = blend_at(x, z, w.seed)
+    let h = wild_height(x, z, b, w.seed)
+    let plaza: f32 = 0.0
+    let cell = place_cell(x, z)
+    for j in 0..4 {
+        let id = w.place_map[cell * 4 + j]
+        if id == 0u16 { break }
+        let p = w.places[(id - 1u16).to_u64()]
+        if p.flat <= 0.0 { continue }
+        let k = 1.0 - smooth(p.flat * 0.62, p.flat * 1.25, hyp(x - p.x, z - p.z))
+        if k > 0.0 { h = mix(h, p.y, k); plaza = std.f32.max(plaza, k * p.paved) }
+    }
+    let road = if h > SEA + 0.6 { road_at(x, z, w.seed) } else { 0.0 }
+    let vein: f32 = 0.0
+    let vw: f32 = 0.0
+    for i in 0..REGIONS { vw += b.w[i] * REGION[i].vein }
+    if vw > 0.05 {
+        let n = std.f32.abs(noise(x * 0.035, z * 0.035, w.seed + 31u32)) + 0.35 * std.f32.abs(noise(x * 0.11, z * 0.11, w.seed + 32u32))
+        vein = (1.0 - smooth(0.02, 0.075, n)) * vw * (1.0 - plaza)
+        h -= vein * 0.7
+    }
+    (Ground { h: h, zone_id: b.top, weight: b.w[b.top], road: road, plaza: plaza, vein: vein }, b)
+}
+
+/// Paint one surface texel: rgb + grass, then normal.xz + emissive + gloss.
+priv fn paint(g: Ground, b: Blend, nx: f32, nz: f32, x: f32, z: f32, seed: u32) -> (u32, u32) {
+    let n = 0.5 + 0.9 * noise(x * 0.03, z * 0.03, seed + 51u32) + 0.35 * noise(x * 0.17, z * 0.17, seed + 52u32)
+    let t = std.f32.clamp(n, 0.0, 1.0)
+    let r: f32 = 0.0
+    let gg: f32 = 0.0
+    let bl: f32 = 0.0
+    let grass: f32 = 0.0
+    let cr: f32 = 0.0
+    let cg: f32 = 0.0
+    let cb: f32 = 0.0
+    let er: f32 = 0.0
+    let eg: f32 = 0.0
+    let eb: f32 = 0.0
+    for i in 0..REGIONS {
+        let w = b.w[i]
+        if w > 0.0 {
+            let q = REGION[i]
+            r += w * mix(chan(q.a, 16u32), chan(q.b, 16u32), t)
+            gg += w * mix(chan(q.a, 8u32), chan(q.b, 8u32), t)
+            bl += w * mix(chan(q.a, 0u32), chan(q.b, 0u32), t)
+            cr += w * chan(q.cliff, 16u32)
+            cg += w * chan(q.cliff, 8u32)
+            cb += w * chan(q.cliff, 0u32)
+            er += w * chan(q.glow, 16u32)
+            eg += w * chan(q.glow, 8u32)
+            eb += w * chan(q.glow, 0u32)
+            grass += w * q.grass
+        }
+    }
+    let steep = smooth(0.42, 0.68, hyp(nx, nz))
+    r = mix(r, cr, steep)
+    gg = mix(gg, cg, steep)
+    bl = mix(bl, cb, steep)
+    let shore = 1.0 - smooth(SEA + 0.2, SEA + 1.6, g.h)
+    r = mix(r, 0.22, shore * 0.75)
+    gg = mix(gg, 0.19, shore * 0.75)
+    bl = mix(bl, 0.13, shore * 0.75)
+    let way = g.road * (0.75 + 0.25 * t)
+    r = mix(r, 0.17, way)
+    gg = mix(gg, 0.135, way)
+    bl = mix(bl, 0.095, way)
+    r = mix(r, 0.2, g.plaza)
+    gg = mix(gg, 0.185, g.plaza)
+    bl = mix(bl, 0.17, g.plaza)
+    if g.vein > 0.02 {
+        r = mix(r, er, g.vein)
+        gg = mix(gg, eg, g.vein)
+        bl = mix(bl, eb, g.vein)
+    }
+    let clump = 0.45 + 1.1 * noise(x * 0.055, z * 0.055, seed + 61u32)
+    grass *= std.f32.clamp(clump + 0.35, 0.0, 1.0) * (1.0 - steep) * (1.0 - shore) * (1.0 - g.road) * (1.0 - g.plaza) * (1.0 - g.vein)
+    // Paving: cobbles on plazas, broken ones on the old roads, all of the Crimson City.
+    let paved = std.f32.max(std.f32.max(g.plaza, g.road * 0.55), smooth(0.6, 0.85, b.w[6]) * 0.9) * (1.0 - steep)
+    (pack4(std.f32.sqrt(r), std.f32.sqrt(gg), std.f32.sqrt(bl), grass), pack4(nx * 0.5 + 0.5, nz * 0.5 + 0.5, g.vein, paved))
+}
+
+@inline
+pub fn pack4(a: f32, b: f32, c: f32, d: f32) -> u32 {
+    let x = (std.f32.clamp(a, 0.0, 1.0) * 255.0 + 0.5).to_u32()
+    let y = (std.f32.clamp(b, 0.0, 1.0) * 255.0 + 0.5).to_u32()
+    let z = (std.f32.clamp(c, 0.0, 1.0) * 255.0 + 0.5).to_u32()
+    let w = (std.f32.clamp(d, 0.0, 1.0) * 255.0 + 0.5).to_u32()
+    x | (y << 8u32) | (z << 16u32) | (w << 24u32)
+}
+
+/// Fill an `n` by `n` block whose texel (i, j) sits at (x0 + i * step, z0 + j * step).
+/// `heights`, `albedo` and `surface` receive `n * n` texels.
+pub fn World.bake(w: World, x0: f32, z0: f32, step: f32, n: u64, mut heights: [f32], mut albedo: [u32], mut surface: [u32]) {
+    let m = n + 2
+    let g: Vec<Ground> = Vec.with_capacity(m * m)
+    let bs: Vec<Blend> = Vec.with_capacity(m * m)
+    for j in 0..m {
+        for i in 0..m {
+            let s = w.sample(x0 + (i.to_f32() - 1.0) * step, z0 + (j.to_f32() - 1.0) * step)
+            g.push(s.0)
+            bs.push(s.1)
+        }
+    }
+    for j in 0..n {
+        for i in 0..n {
+            let c = (j + 1) * m + i + 1
+            let dx = (g[c + 1].h - g[c - 1].h) / (2.0 * step)
+            let dz = (g[c + m].h - g[c - m].h) / (2.0 * step)
+            let inv = 1.0 / std.f32.sqrt(1.0 + dx * dx + dz * dz)
+            let k = j * n + i
+            heights[k] = g[c].h
+            let p = paint(g[c], bs[c], -dx * inv, -dz * inv, x0 + i.to_f32() * step, z0 + j.to_f32() * step, w.seed)
+            albedo[k] = p.0
+            surface[k] = p.1
+        }
+    }
+}
+
+/// Bilinear height from the streamed window. Valid within about 220 m of the player.
+@inline
+pub fn World.ground(w: World, x: f32, z: f32) -> f32 {
+    let fx = std.f32.floor(x)
+    let fz = std.f32.floor(z)
+    let xi = (fx.to_i32() + 8192).to_u64() % FIELD
+    let zi = (fz.to_i32() + 8192).to_u64() % FIELD
+    let xj = (xi + 1) % FIELD
+    let zj = (zi + 1) % FIELD
+    let u = x - fx
+    let v = z - fz
+    let a = w.field[zi * FIELD + xi]
+    let b = w.field[zi * FIELD + xj]
+    let c = w.field[zj * FIELD + xi]
+    let d = w.field[zj * FIELD + xj]
+    let p = a + (b - a) * u
+    let q = c + (d - c) * u
+    p + (q - p) * v
+}
+
+/// Overview height, anywhere on the map: bilinear over the 8 m grid.
+pub fn World.far_ground(w: World, x: f32, z: f32) -> f32 {
+    let fx = std.f32.clamp((x + HALF_WORLD) / 8.0, 0.0, 510.0)
+    let fz = std.f32.clamp((z + HALF_WORLD) / 8.0, 0.0, 510.0)
+    let i = fx.to_u64()
+    let j = fz.to_u64()
+    let u = fx - i.to_f32()
+    let v = fz - j.to_f32()
+    let k = j * FIELD + i
+    mix(mix(w.far[k], w.far[k + 1], u), mix(w.far[k + FIELD], w.far[k + FIELD + 1], u), v)
+}

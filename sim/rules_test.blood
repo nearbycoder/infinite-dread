@@ -1,0 +1,35 @@
+/// Rules that must hold whatever the numbers are tuned to.
+namespace dread
+
+test "noise is repeatable && seeded" {
+    assert hash2(12i32, -7i32, 5u32) == hash2(12i32, -7i32, 5u32)
+    assert hash2(12i32, -7i32, 5u32) != hash2(12i32, -7i32, 6u32)
+}
+
+test "each level asks for more than the last" {
+    for l in 1..120 { assert need_for((l + 1).to_u32()) > need_for(l.to_u32()) }
+}
+
+test "every fusion joins two different abilities into a stronger tier" {
+    for f in FUSION {
+        assert f[0] != f[1]
+        assert f[2] >= 32u8 && f[2] < 54u8
+        assert f[2] > f[0] && f[2] > f[1]
+    }
+}
+
+test "no two fusions share a recipe or a result" {
+    for i in 0..FUSIONS { for j in 0..FUSIONS {
+        if i == j { continue }
+        assert FUSION[i][2] != FUSION[j][2]
+        assert !(FUSION[i][0] == FUSION[j][0] && FUSION[i][1] == FUSION[j][1])
+        assert !(FUSION[i][0] == FUSION[j][1] && FUSION[i][1] == FUSION[j][0])
+    } }
+}
+
+test "regions only name creatures that exist" {
+    for r in REGION {
+        for k in r.foes { assert k < 26u8 }
+        assert r.boss == 255u8 || (r.boss >= 26u8 && r.boss < 34u8)
+    }
+}

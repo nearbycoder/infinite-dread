@@ -1,0 +1,83 @@
+/// Deterministic lattice noise. Integer hashing wraps on purpose.
+namespace dread
+
+@overflow(wrap)
+@inline
+pub fn hash2(x: i32, z: i32, seed: u32) -> u32 {
+    let h: u32 = x.to_u32() * 374761393u32 + z.to_u32() * 668265263u32 + seed * 2246822519u32
+    h = (h ^ (h >> 13u32)) * 1274126177u32
+    h = (h ^ (h >> 16u32)) * 2654435769u32
+    h ^ (h >> 15u32)
+}
+
+@inline
+pub fn unit_of(h: u32) -> f32 { (h & 0xffffffu32).to_f32() * 0.000000059604645 }
+
+@overflow(wrap)
+@inline
+priv fn corner(xi: i32, zi: i32, seed: u32, dx: f32, dz: f32) -> f32 {
+    let h = hash2(xi, zi, seed)
+    let gx = (h & 1023u32).to_f32() * 0.001955 - 1.0
+    let gz = ((h >> 10u32) & 1023u32).to_f32() * 0.001955 - 1.0
+    gx * dx + gz * dz
+}
+
+/// Gradient noise, roughly -1..1.
+@overflow(wrap)
+pub fn noise(x: f32, z: f32, seed: u32) -> f32 {
+    let fx = std.f32.floor(x)
+    let fz = std.f32.floor(z)
+    let xi = fx.to_i32()
+    let zi = fz.to_i32()
+    let dx = x - fx
+    let dz = z - fz
+    let u = dx * dx * dx * (dx * (dx * 6.0 - 15.0) + 10.0)
+    let v = dz * dz * dz * (dz * (dz * 6.0 - 15.0) + 10.0)
+    let a = corner(xi, zi, seed, dx, dz)
+    let b = corner(xi + 1, zi, seed, dx - 1.0, dz)
+    let c = corner(xi, zi + 1, seed, dx, dz - 1.0)
+    let d = corner(xi + 1, zi + 1, seed, dx - 1.0, dz - 1.0)
+    let p = a + (b - a) * u
+    let q = c + (d - c) * u
+    (p + (q - p) * v) * 1.6
+}
+
+pub fn fbm(x: f32, z: f32, seed: u32, octaves: u64) -> f32 {
+    let sum: f32 = 0.0
+    let amp: f32 = 0.5
+    let px = x
+    let pz = z
+    for i in 0..octaves {
+        sum += noise(px, pz, seed + i.to_u32()) * amp
+        amp *= 0.5
+        let nx = px * 1.62 + pz * 1.18 + 17.3
+        pz = pz * 1.62 - px * 1.18 + 9.1
+        px = nx
+    }
+    sum
+}
+
+pub fn ridged(x: f32, z: f32, seed: u32, octaves: u64) -> f32 {
+    let sum: f32 = 0.0
+    let amp: f32 = 0.55
+    let px = x
+    let pz = z
+    for i in 0..octaves {
+        let n = 1.0 - std.f32.abs(noise(px, pz, seed + 40u32 + i.to_u32()))
+        sum += n * n * amp
+        amp *= 0.48
+        px = px * 2.07 + 3.7
+        pz = pz * 2.07 - 5.1
+    }
+    sum
+}
+
+@inline
+pub fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = std.f32.clamp((x - a) / (b - a), 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+@inline
+pub fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+@inline
+pub fn hyp(x: f32, z: f32) -> f32 { std.f32.sqrt(x * x + z * z) }

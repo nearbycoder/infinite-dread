@@ -1,0 +1,86 @@
+/// The player's body: running, dashing, leaping, gliding.
+namespace dread
+
+pub fn World.drive_player(mut w: World) {
+    let dt = w.dt
+    let q = w.p
+    q.hurt = std.f32.max(0.0, q.hurt - dt * 3.0)
+    q.guard = std.f32.max(0.0, q.guard - dt)
+    if !q.alive { w.p = q; return }
+    let i = w.in_
+    let m = hyp(i.mx, i.mz)
+    let dx = if m > 1.0 { i.mx / m } else { i.mx }
+    let dz = if m > 1.0 { i.mz / m } else { i.mz }
+    let moving = m > 0.12
+    q.still = if moving { 0.0 } else { q.still + dt }
+    // Stride: running in the open builds up; being hit breaks it.
+    q.stride = if moving && q.hurt < 0.3 { std.f32.min(1.0, q.stride + dt * 0.35) } else { std.f32.max(0.0, q.stride - dt * 2.5) }
+    let floor_y = w.ground(q.x, q.z)
+    let wade = floor_y < SEA - 0.5 && !q.air
+    let v = 5.7 * w.stats[SPEED] * (1.0 + 0.45 * q.stride) * (if wade { 0.72 } else { 1.0 }) * (if q.air { 1.12 } else { 1.0 })
+    q.dash_cd = std.f32.max(0.0, q.dash_cd - dt)
+    if i.dash && q.dash_cd <= 0.0 {
+        q.dash_t = 0.2
+        q.dash_cd = 2.0 / (0.5 + 0.5 * w.stats[HASTE])
+        q.guard = std.f32.max(q.guard, 0.34)
+        w.sound(18)
+        let a = if moving { std.f32.atan2(dx, dz) } else { q.yaw }
+        q.yaw = a
+        q.vx = std.f32.sin(a) * 38.0
+        q.vz = std.f32.cos(a) * 38.0
+        w.burst(q.x, q.y + 0.8, q.z, 22.0, 1.0, 10.0, 5.0, 0.18, 0.35, 1.0)
+    }
+    if q.dash_t > 0.0 {
+        q.dash_t -= dt
+        w.burst(q.x, q.y + 0.9, q.z, 4.0, 0.0, 10.0, 1.2, 0.35, 0.3, 0.2)
+    } else {
+        let grip = std.f32.min(1.0, dt * (if q.air { 5.0 } else { 13.0 }))
+        q.vx = mix(q.vx, dx * v, grip)
+        q.vz = mix(q.vz, dz * v, grip)
+    }
+    if i.jump && (!q.air || q.jumps > 0u8) {
+        if q.air { q.jumps -= 1u8 } else { q.jumps = 1u8 }
+        q.air = true
+        q.vy = 10.5
+        w.sound(19)
+        w.burst(q.x, q.y + 0.1, q.z, 7.0, 2.0, 13.0, 3.0, 0.6, 0.6, 0.6)
+    }
+    q.x += q.vx * dt
+    q.z += q.vz * dt
+    q.x = std.f32.clamp(q.x, -1960.0, 1960.0)
+    q.z = std.f32.clamp(q.z, -1960.0, 1960.0)
+    let wall = w.solid[cell_id(cell_axis(q.x), cell_axis(q.z))]
+    if wall != 0u16 {
+        let o = w.props[(wall - 1u16).to_u64()]
+        let ex = q.x - o.x
+        let ez = q.z - o.z
+        let e = hyp(ex, ez) + 0.001
+        if e < o.r + 0.4 && q.y < o.y + 6.0 { q.x = o.x + ex / e * (o.r + 0.4); q.z = o.z + ez / e * (o.r + 0.4) }
+    }
+    let g = std.f32.max(w.ground(q.x, q.z), SEA - 0.9)
+    if q.air {
+        q.vy -= 26.0 * dt
+        if i.glide && q.vy < -2.2 { q.vy = -2.2 }
+        q.y += q.vy * dt
+        if q.y <= g {
+            q.air = false
+            q.jumps = 0u8
+            q.y = g
+            if q.vy < -9.0 { w.burst(q.x, g + 0.1, q.z, 10.0, 2.0, 13.0, 4.0, 0.7, 0.6, 0.6) }
+            q.vy = 0.0
+        }
+    } else if g < q.y - 1.1 { q.air = true; q.vy = 0.0; q.jumps = 1u8 } else { q.y = mix(q.y, g, std.f32.min(1.0, dt * 18.0)) }
+    if moving && q.dash_t <= 0.0 { q.yaw = turn_to(q.yaw, std.f32.atan2(dx, dz), std.f32.min(1.0, dt * 14.0)) }
+    q.gait += hyp(q.vx, q.vz) * dt
+    q.hp = std.f32.min(w.max_hp(), q.hp + w.stats[REGEN] * dt)
+    if w.boons[BO_TRAIL] && moving {
+        q.trail -= dt
+        if q.trail <= 0.0 && w.zones.len() < AREA_MAX - 80 {
+            q.trail = 0.3
+            let dmg = 9.0 * w.fury() * (1.0 + w.level.to_f32() * 0.05)
+            w.zones.push(Zone { kind: A_ZONE, x: q.x, z: q.z, vx: 0.0, vz: 0.0, r: 1.9 * std.f32.sqrt(w.stats[AREA]), q: 0.0, t: 0.0, life: 3.2, tick: 0.0, dmg: dmg, src: Src { slot: LOOSE.to_u8(), ab: 3u8, gen: 1u8, dmg: dmg }, tint: 0.0 })
+        }
+    }
+    w.p = q
+    w.light(q.x, q.z, 10.0, 0.42, 9.0)
+}

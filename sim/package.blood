@@ -1,0 +1,11 @@
+/// Infinite Dread simulation: world, horde, combat, progression. Compiles to one freestanding
+/// WebAssembly module with no imports; the browser host only feeds it input and draws its output.
+Package {
+    name: "dread"
+    src: "."
+    entry: "dread.root"
+    toolchain: "0.0.24"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["dr_*"] }
+}

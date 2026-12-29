@@ -1,0 +1,9 @@
+/// Infinite Dread asset forge. Every mesh in the game is generated here from Bloodshot's
+/// `Mesh3D` builders and exported as GLB packs with three levels of detail.
+Package {
+    name: "forge"
+    src: "."
+    entry: "forge.main"
+    deps: [Dep { name: "bloodshot", allow_ffi: true, caps: [.Fs, .Process, .Clock, .Env, .Stdio, .Net, .Scheduler] }]
+    caps: [.Fs, .Process, .Clock, .Env, .Stdio, .Net, .Scheduler]
+}

@@ -1,0 +1,22 @@
+// Words and rules that live outside a run: the settlement, modes, places, events and feats.
+export const REFUGE = [
+  ['The Bakery', 'Bread, and the smell of bread.'], ['The Lamplighter', 'Someone has to go first.'], ['The Smithy', 'She makes one shape: sharp.'], ['The Well', 'Clean again. Nobody asks how.'],
+  ['The Chapel Bell', 'It rings on its own. It means well.'], ['The Apothecary', 'Everything in a jar. Some of it waves.'], ['The Watchtower', 'You can see them coming now.'], ['The School', 'Six children and a very patient ghost.'],
+  ['The Tailor', 'Blood comes out with cold water.'], ['The Gothic House', 'It was not here yesterday. It is welcome.'], ['The Market', 'Turnips, mostly.'], ['The Statue', 'It looks like you. It looked like you before you came.'], ['The Library', 'Half the books are about tonight.'], ['The Great Hall', 'Room for everyone. That is the idea.'],
+]
+export const refugeCost = (n) => 30 + n * 30 + n * n * 6
+export const MODES = [{ id: 0, name: 'Survival', line: 'Last twenty minutes.' }, { id: 1, name: 'Endless', line: 'It only gets worse.' }, { id: 2, name: 'Overpowered', line: 'Start strong. So do they.' }, { id: 4, name: 'Colossus Hunt', line: 'One giant after another.' }, { id: 3, name: 'Daily', line: 'Same world for everyone today.' }, { id: 5, name: 'Sandbox', line: 'Break it on purpose.' }]
+export const PLACE = [{ name: 'The Refuge', color: '#ffd884', pin: 1 }, { name: 'Waystone', color: '#7cc8ff', pin: 1, say: 'Stand here to light it' }, { name: 'Shrine', color: '#ffb03a', pin: 1, say: 'Hold the circle for a boon' }, { name: 'Chest', color: '#ffe08a', pin: 1 }, { name: 'Rift', color: '#b06bff', pin: 1, say: 'Step in to open it. Things will come out' }, { name: 'Lair', color: '#ff3a28', pin: 1 }, { name: 'Merchant', color: '#8fdc4a', pin: 1, say: 'Stand close to trade' }, { name: 'Village' }, { name: 'Castle' }, { name: 'Graveyard' }, { name: 'Old bones' }]
+export const EVENT = [{}, { name: 'Invasion', line: 'They have agreed on a direction. It is you.' }, { name: 'Meteor Storm', line: 'It will hit them too.' }, { name: 'Eclipse', line: 'The Hollow Sun opens its eye.' }, { name: 'Treasure Storm', line: 'Do not ask where it was.' }, { name: 'Migration', line: 'They are not hunting you. You are just in the way.' }, { name: 'The Rift is open', line: 'Forty-five seconds. Hold.' }]
+const F = (id, name, line, pay, test) => ({ id, name, line, pay, test })
+/** r: finished run. s: save after it was added. */
+export const FEATS = [
+  F('first', 'First Night', 'Finish a run.', 10, () => true), F('k1', 'A Thousand Names', 'Slay 1,000 in one run.', 15, (r) => r.kills >= 1e3), F('k2', 'Ten Thousand', 'Slay 10,000 in one run.', 40, (r) => r.kills >= 1e4), F('k3', 'Walking Weather', 'Slay 100,000 in one run.', 150, (r) => r.kills >= 1e5), F('k4', 'Extinction', 'Slay 1,000,000 across all runs.', 300, (r, s) => s.kills >= 1e6),
+  F('t1', 'Five Minutes', 'Survive 5 minutes.', 15, (r) => r.time >= 300), F('t2', 'Ten Minutes', 'Survive 10 minutes.', 40, (r) => r.time >= 600), F('t3', 'Dawn', 'Survive 20 minutes.', 150, (r) => r.time >= 1200),
+  F('l1', 'Quick Study', 'Reach level 20.', 20, (r) => r.level >= 20), F('l2', 'Overgrown', 'Reach level 50.', 80, (r) => r.level >= 50),
+  F('b1', 'Giant Killer', 'Fell a colossus.', 30, (r) => r.slain >= 1), F('b2', 'Three Giants', 'Fell three colossi in one run.', 90, (r) => r.slain >= 3), F('b3', 'Full House', 'Fell every colossus at least once.', 400, (r, s) => Object.keys(s.bosses).length >= 8),
+  F('f1', 'Chemistry', 'Make a fusion.', 25, (r) => r.fused >= 1), F('f2', 'Final Form', 'Make a final fusion.', 120, (r, s) => s.fusions.some((x) => x >= 50)), F('f3', 'The Whole Book', 'Discover every fusion.', 500, (r, s) => s.fusions.length >= 22),
+  F('p1', 'Crowd Work', 'Have 1,000 enemies around you.', 30, (r) => r.peak >= 1e3), F('p2', 'Standing Room', 'Have 10,000 enemies around you.', 200, (r) => r.peak >= 1e4),
+  F('w1', 'Tourist', 'Visit five regions.', 40, (r, s) => s.regions.length >= 5), F('w2', 'Cartographer', 'Visit every region.', 200, (r, s) => s.regions.length >= 10),
+  F('g1', 'Pockets', 'Hold 1,000 gold.', 25, (r) => r.gold >= 1e3), F('h1', 'Full Table', 'Recruit everyone.', 200, (r, s) => s.heroes.length >= 8), F('r1', 'Every Lamp', 'Rebuild the whole Refuge.', 300, (r, s) => s.refuge >= 14), F('m1', 'Hunter', 'Fell four colossi in Colossus Hunt.', 120, (r) => r.mode === 4 && r.slain >= 4),
+]
