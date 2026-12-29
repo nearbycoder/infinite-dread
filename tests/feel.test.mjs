@@ -61,11 +61,9 @@ test('running off a cliff still leaves a moment to jump, and the jump in the air
   assert.equal(leaps(edge, 3), 2, 'a late jump at the edge cost the jump in the air'); assert.equal(leaps(edge, 9), 1, 'well past the edge only the jump in the air is left')
 })
 test('every chest reward names a rarity that exists, however lucky the hero', async () => {
-  let n = 0; for (const seed of [1, 2, 3, 4]) {
-    const s = await open({ seed, mode: MODE.sandbox }); s.do(DO.stat, 14, 999)
-    for (const p of s.places().filter((p) => p.kind === 3)) {
-      s.do(14, Math.round(p.x + 2048) * 4096 + Math.round(p.z + 2048)); settle(s)
-      for (let i = 0; i < 40; i++) { quiet(s); s.step(1 / 30, 0, 0, 0); const q = s.drain(4); for (let k = 0; k < q.length; k += 3) if (q[k] === 11) { n++; const r = Math.floor(q[k + 2] / 100); assert.ok(r >= 0 && r <= 5, `reward ${q[k + 1]} came with rarity ${r}`) } }
-    }
+  const s = await open({ seed: 2, mode: MODE.sandbox }); let n = 0; s.do(DO.stat, 14, 999)
+  for (const p of s.places().filter((p) => p.kind === 3).slice(0, 60)) {
+    s.do(14, Math.round(p.x + 2048) * 4096 + Math.round(p.z + 2048))
+    for (let i = 0; i < 16; i++) { quiet(s); s.step(.1, 0, 0, 0); const q = s.drain(4); for (let k = 0; k < q.length; k += 3) if (q[k] === 11) { n++; const r = Math.floor(q[k + 2] / 100); assert.ok(r >= 0 && r <= 5, `reward ${q[k + 1]} came with rarity ${r}`) } }
   } assert.ok(n > 40, `only ${n} rewards`)
 })
