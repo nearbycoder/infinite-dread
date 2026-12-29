@@ -14,6 +14,7 @@ struct Frame {
   res: vec4f,      // width, height, 1/width, 1/height
   sea: vec4f,      // water colour, w = grass radius
   tint: array<vec4f, 14>,
+  opt: vec4f,      // detail textures on, shadow taps, mirror available, 1 while drawing the mirror
 }
 @group(0) @binding(0) var<uniform> F: Frame;
 @group(0) @binding(1) var h0t: texture_2d<f32>;
@@ -24,6 +25,10 @@ struct Frame {
 @group(0) @binding(6) var s1t: texture_2d<f32>;
 @group(0) @binding(7) var rep: sampler;
 @group(0) @binding(8) var clp: sampler;
+@group(0) @binding(9) var detT: texture_2d_array<f32>; // baked surfaces: normal xy, roughness, height
+@group(0) @binding(10) var ani: sampler;
+var<private> IG: f32 = 0.5; // per-pixel dither, set by each fragment entry point
+fn ign(p: vec2f) -> f32 { return fract(52.9829189 * fract(dot(floor(p), vec2f(0.06711056, 0.00583715)))); }
 
 fn hash2(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 fn hash22(p: vec2f) -> vec2f { var q = fract(vec3f(p.xyx) * vec3f(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
@@ -66,9 +71,9 @@ fn skyColor(d: vec3f) -> vec3f {
 fn fogged(c: vec3f, p: vec3f) -> vec3f {
   let v = p - F.eye.xyz; let d = length(v); let dir = v / max(d, 0.001);
   let low = exp(-max(p.y - 6.0, 0.0) * 0.012);
-  let f = 1.0 - exp(-pow(d * F.fog.w * (0.55 + 0.45 * low), 1.35));
+  // The first hundred metres belong to the lit volumetric haze; this takes over behind it.
+  let f = 1.0 - exp(-pow(max(d - 25.0, 0.0) * F.fog.w * 0.86 * (0.55 + 0.45 * low), 1.35));
   let s = pow(max(dot(dir, F.sun.xyz), 0.0), 6.0);
-  // Distance steps down in value before it reaches the horizon, so ridgelines keep their edges.
-  let fc = mix(F.fog.rgb, mix(F.skyLow.rgb, F.skyTop.rgb, 0.38) * 0.9, smoothstep(120.0, 700.0, d)) + F.sunCol.rgb * s * 0.07 * (1.0 - F.sun.w * 0.7);
+  let fc = mix(F.fog.rgb, mix(F.skyLow.rgb, F.skyTop.rgb, 0.38) * 0.9, smoothstep(120.0, 700.0, d)) + F.sunCol.rgb * s * 0.09 * (1.0 - F.sun.w * 0.7);
   return mix(c, fc, min(f, 0.965));
 }

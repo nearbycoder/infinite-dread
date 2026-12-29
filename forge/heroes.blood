@@ -17,18 +17,7 @@ priv fn cape(mut k: Kit, b: Body, len: f32, color: u32) {
     k.on(STILL, v(0.0, 0.0, 0.0))
 }
 
-priv fn face(mut k: Kit, b: Body, skin: u32, hair: u32) {
-    let c = b.crown()
-    k.on(HEAD, v(0.0, c.y - 0.16, c.z))
-    k.ink(skin)
-    k.ball(c, 0.145, 0.17, 0.155, true)
-    k.limb(v(0.0, c.y - 0.24, c.z), v(0.0, c.y - 0.1, c.z), 0.07, 0.07, 6)
-    k.ink(hair)
-    k.ball(v(0.0, c.y + 0.06, c.z - 0.035), 0.165, 0.145, 0.16)
-    k.ink(0x15100e)
-    k.ball(v(-0.055, c.y + 0.01, c.z + 0.142), 0.018, 0.024, 0.012)
-    k.ball(v(0.055, c.y + 0.01, c.z + 0.142), 0.018, 0.024, 0.012)
-}
+priv fn face(mut k: Kit, b: Body, skin: u32, hair: u32) { k.face(b, skin, hair) }
 
 priv fn hood(mut k: Kit, b: Body, color: u32, eye: u32) {
     let c = b.crown()

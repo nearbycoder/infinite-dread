@@ -19,6 +19,10 @@ mkdir -p "$BS/forge"
 rsync -a --delete "$ROOT/forge/" "$BS/forge/"
 [ -x /opt/homebrew/opt/llvm@22/bin/clang ] && export BLOOD_CC="${BLOOD_CC:-/opt/homebrew/opt/llvm@22/bin/clang}"
 BLOOD="$(ls -d "$BS"/.toolchain/blood-*/bin/blood | head -1)"
-cd "$BS"
-"$BLOOD" build forge.main -o "$ROOT/.toolchain/forge"
-"$ROOT/.toolchain/forge" "${1:-$ROOT/web/assets}"
+(set +e; cd "$BS"; "$BLOOD" build forge.main -o "$ROOT/.toolchain/forge" 2>&1 | grep -v '^ok' | head -"${L:-60}"; exit "${PIPESTATUS[0]}")
+[ -z "${FORGE_ONLY_BUILD:-}" ] || exit 0
+OUT="${1:-$ROOT/web/assets}"
+# Each pack is independent and deterministic, so sculpt them side by side.
+pids=()
+for pack in ${PACKS:-creatures colossi heroes props}; do "$ROOT/.toolchain/forge" "$OUT" "$pack" & pids+=($!); done
+for p in "${pids[@]}"; do wait "$p"; done

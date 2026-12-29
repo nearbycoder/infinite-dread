@@ -1,7 +1,7 @@
 /// Pack writer: one GLB per asset family, one glTF mesh per level of detail, named `asset/lod`.
 /// Attributes are interleaved in exactly the 40-byte layout the renderer binds, so the browser
 /// uploads the BIN chunk without touching a vertex.
-///   0  POSITION  f32x3      12 NORMAL  snorm8x4 (KHR_mesh_quantization)
+///   0  POSITION  f32x3      12 NORMAL  snorm8x4 (KHR_mesh_quantization), 4th byte = material
 ///   16 COLOR_0   unorm16x4  24 _RIG    f32x4 (rig tag, pivot xyz)
 namespace forge
 
@@ -46,7 +46,7 @@ pub fn Pack.add(mut p: Pack, name: str, k: Kit) {
         p.vtx.push_byte(snorm(u.x))
         p.vtx.push_byte(snorm(u.y))
         p.vtx.push_byte(snorm(u.z))
-        p.vtx.push_byte(0u8)
+        p.vtx.push_byte(k.mats[i].to_u8())
         for j in 0..4 { p.vtx.push_u16_le(unorm(k.col[i * 4 + j])) }
         for j in 0..4 { p.vtx.push_u32_le(k.rig[i * 4 + j].to_bits()) }
     }

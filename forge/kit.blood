@@ -4,7 +4,7 @@
 /// with no skeleton, no skinning palette and no per-entity CPU work.
 namespace forge
 
-/// Rig tags understood by web/shaders/scene.wgsl `animate`.
+/// Rig tags understood by web/shaders/mesh.wgsl `animate`.
 pub const STILL: f32 = 0.0
 pub const LEG_L: f32 = 1.0
 pub const LEG_R: f32 = 2.0
@@ -38,12 +38,28 @@ pub struct Kit {
     pivot: bloodshot.V3
     /// Per-vertex colour noise, hides the lack of textures.
     grit: f32
+    /// Material per vertex.
+    mats: Vec<u32>
+    mat: u32
+    deep: bloodshot.V3
+    /// Lumps waiting to be fired; while `wet`, shapes go here instead of straight into triangles.
+    clay: Clay
+    wet: bool
+    soft: f32
+    swell: f32
+    pitch: f32
+    cutting: bool
+    /// Cells along the longest side, and triangles to keep at each level of detail.
+    res: f32
+    keep: [u32; 3]
+    scale: f32
 }
 
 pub fn Kit.new(lod: u64, seed: u32) -> Kit {
     Kit {
         m: bloodshot.Mesh3D {}, col: [], rig: [], lod: lod, seed: seed * 2654435u32 + 77u32
         paint: v(0.5, 0.5, 0.5), glow: 0.0, part: STILL, pivot: v(0.0, 0.0, 0.0), grit: 0.12
+        mats: [], mat: CLOTH, deep: v(0.15, 0.15, 0.15), clay: Clay { lumps: [], inks: [], seed: seed }, wet: false, soft: 0.02, swell: 0.0, pitch: 10.0, cutting: false, res: 170.0, keep: [4600u32, 850u32, 190u32], scale: 1.0
     }
 }
 
@@ -62,8 +78,69 @@ pub fn Kit.rnd(mut k: Kit) -> f32 {
 }
 pub fn Kit.range(mut k: Kit, a: f32, b: f32) -> f32 { a + (b - a) * k.rnd() }
 
-pub fn Kit.ink(mut k: Kit, c: u32) { k.paint = hex(c); k.glow = 0.0 }
-pub fn Kit.lit(mut k: Kit, c: u32, glow: f32) { k.paint = hex(c); k.glow = glow }
+/// Set colour, and what the surface is made of. Creases take a dark, slightly warm version of it.
+pub fn Kit.ink(mut k: Kit, c: u32, mat: u32 = 99u32) { k.paint = hex(c); k.glow = 0.0; k.deep = v(k.paint.x * 0.26, k.paint.y * 0.21, k.paint.z * 0.20); if mat != 99u32 { k.mat = mat } }
+pub fn Kit.lit(mut k: Kit, c: u32, glow: f32) { k.paint = hex(c); k.glow = glow; k.deep = k.paint.mul(0.7) }
+/// Organic unevenness: height in metres and lumps per metre.
+pub fn Kit.rough(mut k: Kit, swell: f32, pitch: f32) { k.swell = swell; k.pitch = pitch }
+
+pub fn Kit.press(mut k: Kit, l: Lump) {
+    let w = l
+    w.soft = k.soft
+    w.cut = k.cutting
+    let i = Ink { paint: k.paint, deep: k.deep, glow: k.glow, mat: k.mat, part: k.part, pivot: k.pivot, swell: k.swell, pitch: k.pitch }
+    let n = k.clay.inks.len()
+    let same = false
+    if n > 0 {
+        let j = k.clay.inks[n - 1]
+        same = j.paint.sub(i.paint).length() < 0.0001 && j.glow == i.glow && j.mat == i.mat && j.part == i.part && j.pivot.sub(i.pivot).length() < 0.0001 && j.swell == i.swell && j.pitch == i.pitch
+    }
+    if !same { k.clay.inks.push(i) }
+    w.ink = k.clay.inks.len() - 1
+    k.clay.lumps.push(w)
+}
+priv fn lump(kind: u64, a: bloodshot.V3, b: bloodshot.V3, r0: f32, r1: f32, mid: bloodshot.V3, reach: f32) -> Lump {
+    Lump { kind: kind, a: a, b: b, r0: r0, r1: r1, x: v(1.0, 0.0, 0.0), y: v(0.0, 1.0, 0.0), z: v(0.0, 0.0, 1.0), soft: 0.0, cut: false, ink: 0, mid: mid, reach: reach, fold: 0.0, folds: 0.0 }
+}
+pub fn spun(p: bloodshot.V3, rx: f32, ry: f32, rz: f32) -> bloodshot.V3 {
+    let a = v(p.x * std.f32.cos(rz) - p.y * std.f32.sin(rz), p.x * std.f32.sin(rz) + p.y * std.f32.cos(rz), p.z)
+    let b = v(a.x, a.y * std.f32.cos(rx) - a.z * std.f32.sin(rx), a.y * std.f32.sin(rx) + a.z * std.f32.cos(rx))
+    v(b.x * std.f32.cos(ry) + b.z * std.f32.sin(ry), b.y, b.z * std.f32.cos(ry) - b.x * std.f32.sin(ry))
+}
+priv fn Lump.turned(l: Lump, rx: f32, ry: f32, rz: f32) -> Lump {
+    let w = l
+    w.x = spun(v(1.0, 0.0, 0.0), rx, ry, rz)
+    w.y = spun(v(0.0, 1.0, 0.0), rx, ry, rz)
+    w.z = spun(v(0.0, 0.0, 1.0), rx, ry, rz)
+    w
+}
+/// An egg turned about its own middle.
+pub fn Kit.egg(mut k: Kit, c: bloodshot.V3, rx: f32, ry: f32, rz: f32, ax: f32 = 0.0, ay: f32 = 0.0, az: f32 = 0.0) {
+    k.press(lump(0, c, v(rx, ry, rz), 0.0, 0.0, c, std.f32.max(rx, std.f32.max(ry, rz))).turned(ax, ay, az))
+}
+/// Ring about `axis` (a unit vector), squashed by `flat` along its own second axis.
+pub fn Kit.ring(mut k: Kit, c: bloodshot.V3, axis: bloodshot.V3, major: f32, minor: f32, flat: f32 = 1.0) {
+    let up = axis.unit()
+    let side = if std.f32.abs(up.x) > 0.9 { v(0.0, 0.0, 1.0) } else { v(1.0, 0.0, 0.0) }
+    let z = side.cross(up).unit()
+    let l = lump(3, c, v(0.0, 0.0, 0.0), major, minor, c, major * std.f32.max(1.0, flat) + minor)
+    l.y = up
+    l.z = z
+    l.x = up.cross(z)
+    l.fold = flat
+    k.press(l)
+}
+/// Hanging cloth: a frustum whose hem breaks into folds.
+pub fn Kit.skirt(mut k: Kit, c: bloodshot.V3, h: f32, hem: f32, top: f32, flat: f32, fold: f32, folds: f32) {
+    let l = lump(5, c, v(0.0, h, flat), hem, top, v(c.x, c.y + h * 0.5, c.z), std.f32.sqrt(h * h * 0.25 + hem * hem * (1.0 + fold) * (1.0 + fold)) + 0.02)
+    l.fold = fold
+    l.folds = folds
+    k.press(l)
+}
+pub fn Kit.carve(mut k: Kit) { k.cutting = true }
+pub fn Kit.fill(mut k: Kit) { k.cutting = false }
+pub fn Kit.blend(mut k: Kit, soft: f32) { k.soft = soft }
+
 pub fn Kit.on(mut k: Kit, part: f32, pivot: bloodshot.V3) { k.part = part; k.pivot = pivot }
 pub fn Kit.fine(k: Kit) -> bool { k.lod == 0u64 }
 pub fn Kit.mid(k: Kit) -> bool { k.lod < 2u64 }
@@ -87,6 +164,7 @@ pub fn Kit.seal(mut k: Kit) {
         k.rig.push(k.pivot.x)
         k.rig.push(k.pivot.y)
         k.rig.push(k.pivot.z)
+        k.mats.push(k.mat)
     }
 }
 
@@ -99,6 +177,7 @@ pub fn rot(o: bloodshot.V3, rx: f32, ry: f32, rz: f32) -> bloodshot.Transform3D 
 
 /// Ellipsoid. `big` buys one more subdivision.
 pub fn Kit.ball(mut k: Kit, c: bloodshot.V3, rx: f32, ry: f32, rz: f32, big: bool = false) {
+    if k.wet { k.egg(c, rx, ry, rz); return }
     let sub: u32 = if k.lod == 0u64 { if big { 2u32 } else { 1u32 } } else if k.lod == 1u64 && big { 1u32 } else { 0u32 }
     let s = bloodshot.Mesh3D.icosphere(1.0, sub)
     k.m.push_mesh(s, bloodshot.Transform3D.at(c).scaled(rx, ry, rz))
@@ -107,6 +186,14 @@ pub fn Kit.ball(mut k: Kit, c: bloodshot.V3, rx: f32, ry: f32, rz: f32, big: boo
 
 /// Lumpy rock: a displaced icosphere with hard facets.
 pub fn Kit.rock(mut k: Kit, c: bloodshot.V3, rx: f32, ry: f32, rz: f32, rough: f32, big: bool = false) {
+    if k.wet {
+        let s = k.swell
+        let p = k.pitch
+        k.rough(rough * std.f32.min(rx, std.f32.min(ry, rz)) * 0.30, 2.4 / std.f32.max(rx, std.f32.max(ry, rz)))
+        k.egg(c, rx, ry, rz, k.range(-0.5, 0.5), k.range(0.0, 3.0), k.range(-0.5, 0.5))
+        k.rough(s, p)
+        return
+    }
     let sub: u32 = if k.lod == 0u64 { if big { 3u32 } else { 2u32 } } else if k.lod == 1u64 { if big { 2u32 } else { 1u32 } } else { 0u32 }
     let s = bloodshot.Mesh3D.icosphere(1.0, sub)
     let ph = k.range(0.0, 50.0)
@@ -137,6 +224,7 @@ pub fn flat_tri(mut m: bloodshot.Mesh3D, a: bloodshot.V3, b: bloodshot.V3, c: bl
 }
 
 pub fn Kit.limb(mut k: Kit, a: bloodshot.V3, b: bloodshot.V3, r0: f32, r1: f32, sides: u64 = 7) {
+    if k.wet { let ab = b.sub(a); k.press(lump(1, a, b, r0, std.f32.max(r1, 0.004), a.add(ab.mul(0.5)), ab.length() * 0.5 + std.f32.max(r0, r1))); return }
     k.m.push_tube(a, b, bloodshot.TubeOptions { r0: r0, r1: r1, segments: k.sides(sides), cap: k.lod < 2u64 })
     k.seal()
 }
@@ -144,6 +232,7 @@ pub fn Kit.spike(mut k: Kit, a: bloodshot.V3, b: bloodshot.V3, r: f32) { k.limb(
 
 /// A tapered barrel squashed in Z about its own axis: torsos, skirts, towers.
 pub fn Kit.barrel(mut k: Kit, c: bloodshot.V3, h: f32, r0: f32, r1: f32, flat: f32, sides: u64 = 9) {
+    if k.wet { let m = std.f32.max(r0, r1) * std.f32.max(1.0, flat); k.press(lump(4, c, v(0.0, h, flat), r0, r1, v(c.x, c.y + h * 0.5, c.z), std.f32.sqrt(h * h * 0.25 + m * m))); return }
     let t = bloodshot.Mesh3D {}
     t.push_tube(v(0.0, 0.0, 0.0), v(0.0, h, 0.0), bloodshot.TubeOptions { r0: r0, r1: r1, segments: k.sides(sides), cap: true })
     k.m.push_mesh(t, bloodshot.Transform3D.at(c).scaled(1.0, 1.0, flat))
@@ -151,6 +240,7 @@ pub fn Kit.barrel(mut k: Kit, c: bloodshot.V3, h: f32, r0: f32, r1: f32, flat: f
 }
 
 pub fn Kit.block(mut k: Kit, c: bloodshot.V3, w: f32, h: f32, d: f32, rx: f32 = 0.0, ry: f32 = 0.0, rz: f32 = 0.0) {
+    if k.wet { k.press(lump(2, c, v(w * 0.5, h * 0.5, d * 0.5), std.f32.min(w, std.f32.min(h, d)) * 0.16, 0.0, c, v(w, h, d).length() * 0.5).turned(rx, ry, rz)); return }
     let xf = rot(c, rx, ry, rz)
     if k.lod == 0u64 {
         let r = std.f32.min(w, std.f32.min(h, d)) * 0.12
@@ -191,7 +281,7 @@ pub fn Kit.chain(mut k: Kit, pts: [bloodshot.V3], r0: f32, r1: f32, sides: u64 =
         let a = i.to_f32() / n.to_f32()
         let b = (i + 1).to_f32() / n.to_f32()
         k.limb(pts[i], pts[i + 1], std.f32.lerp(r0, r1, a), std.f32.lerp(r0, r1, b), sides)
-        if i > 0u64 && k.fine() {
+        if i > 0u64 && k.fine() && !k.wet {
             let r = std.f32.lerp(r0, r1, a) * 1.06
             k.ball(pts[i], r, r, r)
         }
@@ -201,7 +291,7 @@ pub fn Kit.chain(mut k: Kit, pts: [bloodshot.V3], r0: f32, r1: f32, sides: u64 =
 /// Bake ambient occlusion into vertex colour. The mesh is rasterised into a coarse occupancy
 /// grid and each vertex marches a cosine fan through it: linear in vertices, no BVH.
 pub fn Kit.occlude(mut k: Kit, strength: f32, ground: bool) {
-    let N: u64 = 40
+    let N: u64 = 56
     let b = bloodshot.mesh_bounds(k.m)
     let lo = b.0
     let size = b.1.sub(b.0)
@@ -212,7 +302,7 @@ pub fn Kit.occlude(mut k: Kit, strength: f32, ground: bool) {
         let a = k.m.positions[k.m.indices[t * 3].to_u64()]
         let e = k.m.positions[k.m.indices[t * 3 + 1].to_u64()].sub(a)
         let f = k.m.positions[k.m.indices[t * 3 + 2].to_u64()].sub(a)
-        let steps = std.num.min(40u64, (std.f32.max(e.length(), f.length()) / cell * 1.5).to_u64() + 1)
+        let steps = std.num.min(60u64, (std.f32.max(e.length(), f.length()) / cell * 1.5).to_u64() + 1)
         for i in 0..steps + 1 {
             for j in 0..steps + 1 - i {
                 let s = i.to_f32() / steps.to_f32()
@@ -257,4 +347,61 @@ pub fn Kit.occlude(mut k: Kit, strength: f32, ground: bool) {
 /// A repeat count per level of detail.
 pub fn Kit.by(k: Kit, fine: u64, mid: u64, low: u64) -> u64 {
     if k.lod == 0u64 { fine } else if k.lod == 1u64 { mid } else { low }
+}
+
+/// A blade: diamond in section, tapering to a point, honed bright along both edges.
+pub fn Kit.blade(mut k: Kit, a: bloodshot.V3, b: bloodshot.V3, side: bloodshot.V3, wide: f32, thick: f32, belly: f32 = 1.0) {
+    let f = bloodshot.Mesh3D {}
+    let ax = b.sub(a)
+    let up = ax.unit().cross(side).unit().mul(thick)
+    let n: u64 = if k.lod == 0u64 { 7 } else if k.lod == 1u64 { 3 } else { 1 }
+    for i in 0..n {
+        let s = i.to_f32() / n.to_f32()
+        let t = (i + 1).to_f32() / n.to_f32()
+        let ws = side.mul(wide * blade_w(s, belly))
+        let wt = side.mul(wide * blade_w(t, belly))
+        let us = up.mul(1.0 - s * 0.7)
+        let ut = up.mul(1.0 - t * 0.7)
+        let p = a.add(ax.mul(s))
+        let q = a.add(ax.mul(t))
+        quad(mut f, p.sub(ws), p.add(us), q.add(ut), q.sub(wt))
+        quad(mut f, p.add(us), p.add(ws), q.add(wt), q.add(ut))
+        quad(mut f, p.add(ws), p.sub(us), q.sub(ut), q.add(wt))
+        quad(mut f, p.sub(us), p.sub(ws), q.sub(wt), q.sub(ut))
+    }
+    k.m.push_mesh(f, bloodshot.Transform3D {})
+    k.seal()
+}
+priv fn blade_w(t: f32, belly: f32) -> f32 { if t > 0.78 { std.f32.max(0.0, (1.0 - t) / 0.22) * (0.8 + 0.2 * belly) } else { 1.0 - 0.2 * t + (belly - 1.0) * std.f32.sin(t * 3.4) } }
+pub fn quad(mut m: bloodshot.Mesh3D, a: bloodshot.V3, b: bloodshot.V3, c: bloodshot.V3, d: bloodshot.V3) {
+    flat_tri(mut m, a, b, c)
+    flat_tri(mut m, a, c, d)
+}
+
+/// A hanging sheet with folds, smooth-shaded and two-sided. `hang` maps (across -1..1, down 0..1) to a point.
+pub fn Kit.sheet(mut k: Kit, cols: u64, rows: u64, hang: (f32, f32) -> bloodshot.V3) {
+    let c = if k.lod == 0u64 { cols } else if k.lod == 1u64 { cols / 2 } else { 2u64 }
+    let r = if k.lod == 0u64 { rows } else if k.lod == 1u64 { rows / 2 } else { 2u64 }
+    let f = bloodshot.Mesh3D {}
+    for face in 0..2 {
+        let s: f32 = if face == 0 { 1.0 } else { -1.0 }
+        let at = f.positions.len()
+        for j in 0..r + 1 {
+            for i in 0..c + 1 {
+                let u = i.to_f32() / c.to_f32() * 2.0 - 1.0
+                let w = j.to_f32() / r.to_f32()
+                let p = hang(u, w)
+                let n = hang(u + 0.02, w).sub(hang(u - 0.02, w)).cross(hang(u, w + 0.02).sub(hang(u, w - 0.02))).unit().mul(s)
+                f.vertex(p.add(n.mul(0.007)), n, 0.0, 0.0)
+            }
+        }
+        for j in 0..r {
+            for i in 0..c {
+                let a = at + j * (c + 1) + i
+                if face == 0 { f.triangle(a, a + 1, a + c + 2); f.triangle(a, a + c + 2, a + c + 1) } else { f.triangle(a, a + c + 2, a + 1); f.triangle(a, a + c + 1, a + c + 2) }
+            }
+        }
+    }
+    k.m.push_mesh(f, bloodshot.Transform3D {})
+    k.seal()
 }

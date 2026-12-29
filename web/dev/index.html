@@ -3,8 +3,8 @@
 import { Sim, H, DO } from '../src/sim.js'; import { Renderer, createGpu } from '../src/gpu.js'; import { fetchBytes, packMeshes } from '../src/assets.js'; import { mood } from '../src/env.js'; import { Camera } from '../src/camera.js'
 const Q = new URLSearchParams(location.search), root = '../'
 try {
-const names = ['common','light','terrain','mesh','grass','sky','water','decal','particle','arc','splat','post','digits']
-const [g, wasm, packs, sh] = await Promise.all([createGpu(), fetchBytes(root+'assets/dread.wasm').then(b => WebAssembly.compile(b)), Promise.all(['creatures','heroes','props'].map(n => fetchBytes(root+`assets/${n}.glb`))), Promise.all(names.map(n => fetch(root+`shaders/${n}.wgsl`).then(r => r.text())))])
+const names = ['common','light','terrain','mesh','grass','sky','water','decal','particle','arc','splat','post','digits','bake','deep','air','flat']
+const [g, wasm, packs, sh] = await Promise.all([createGpu(), fetchBytes(root+'assets/dread.wasm').then(b => WebAssembly.compile(b)), Promise.all(['creatures','colossi','heroes','props'].map(n => fetchBytes(root+`assets/${n}.glb`))), Promise.all(names.map(n => fetch(root+`shaders/${n}.wgsl`).then(r => r.text())))])
 const mesh = packMeshes(packs), R = new Renderer(g, c, Object.fromEntries(names.map((n,i)=>[n,sh[i]])), mesh, Q.get('q') ?? 'high')
 const s = await Sim.open(wasm, { seed: +(Q.get('seed') ?? 7), hero: +(Q.get('hero') ?? 0), mode: +(Q.get('mode') ?? 6) }); s.overview(0,512); R.uploadFar(s)
 const cam = new Camera(), st = {}; let clock = 1

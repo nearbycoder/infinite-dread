@@ -1,7 +1,7 @@
 // Grass that is never stored: a wrapping lattice around the player, each clump placed by hash.
 struct V { @builtin(position) pos: vec4f, @location(0) p: vec3f, @location(1) c: vec4f, @location(2) n: vec3f }
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> V {
-  let cell = 0.46; let side = u32(F.sea.w * 2.0 / cell);
+  let cell = F.sea.w * 2.0 / 190.0; let side = u32(F.sea.w * 2.0 / cell);
   let g = vec2f(f32(ii % side), f32(ii / side));
   let base = floor(F.player.xz / cell) - f32(side) * 0.5;
   let id = base + g;
@@ -32,11 +32,14 @@ struct V { @builtin(position) pos: vec4f, @location(0) p: vec3f, @location(1) c:
   o.n = normalize(vec3f(nxz.x, 1.0, nxz.y) + vec3f(-dir.y, 0.0, dir.x) * sx * 0.35);
   let dry = vnoise(at * 0.06);
   let col = a.rgb * a.rgb * mix(vec3f(0.80, 1.0, 0.82), vec3f(1.5, 1.12, 0.66), dry * dry) * (0.9 + 0.35 * r.y);
-  o.c = vec4f(col * mix(0.35, 1.35, lv), lv);
+  o.c = vec4f(col * mix(0.62, 1.25, lv), lv);
   return o;
 }
 @fragment fn fs(v: V) -> @location(0) vec4f {
-  let back = pow(max(dot(normalize(v.p - F.eye.xyz), F.sun.xyz), 0.0), 3.0) * v.c.a;
-  var c = shade(v.p, normalize(v.n), v.c.rgb, v.c.rgb * F.sunCol.rgb * back * 0.6, 0.0);
+  // A blade is a sheet of green glass: lit from the front, glowing from behind, wet along its edge.
+  let s = F.sun.xyz; let e = normalize(F.eye.xyz - v.p); let n = normalize(v.n); let lv = v.c.a; let sh = sunQuick(v.p + n * 0.15); let root = 0.30 + 0.70 * lv;
+  let front = clamp(dot(n, s) * 0.6 + 0.4, 0.0, 1.0); let back = pow(max(dot(-e, s), 0.0), 3.0) * lv; let h = normalize(e + s);
+  let near = glow(v.p); var c = v.c.rgb * (F.sunCol.rgb * sh * (front * 0.85 + back * 1.7 * vec3f(1.05, 1.1, 0.5)) + F.amb.rgb * 1.05 + near * 0.9) * root;
+  c += F.sunCol.rgb * pow(max(dot(n, h), 0.0), 26.0) * 0.10 * lv * sh + skyColor(reflect(-e, n)) * 0.03 * lv;
   return vec4f(fogged(c, v.p), 1.0);
 }

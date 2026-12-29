@@ -18,13 +18,13 @@ struct V { @builtin(position) pos: vec4f, @location(0) q: vec2f, @location(1) @i
   return o;
 }
 @fragment fn fs(v: V) -> @location(0) vec4f {
-  let r = length(v.q); let kind = i32(v.k.x + 0.5); let u = v.k.y; let fogk = exp(-distance(v.p, F.eye.xyz) * F.fog.w * 0.8);
+  let r = length(v.q); let kind = i32(v.k.x + 0.5); let air = softly(v.pos, select(0.25, 1.4, kind == 2)); let u = v.k.y; let fogk = exp(-distance(v.p, F.eye.xyz) * F.fog.w * 0.8);
   if (kind == 2) {
     let n = fbm3(v.q * 1.5 + v.c.a * 40.0 + u * 0.7); let a = smoothstep(1.0, 0.15, r + (n - 0.5) * 0.9) * (1.0 - u) * smoothstep(0.0, 0.08, u) * 0.42 * smoothstep(1.0, 14.0 + v.k.z, distance(v.p, F.eye.xyz)) / (1.0 + v.k.z * 0.16);
-    let lit = F.amb.rgb * 1.1 + F.sunCol.rgb * 0.35; let uv = (v.p.xz - F.player.xz) / (2.0 * F.misc.x) + 0.5;
-    return vec4f(fogged(v.c.rgb * lit, v.p) * a, a);
+    let puff = normalize(F.right.xyz * v.q.x + F.up.xyz * v.q.y + (F.eye.xyz - v.p) / max(distance(F.eye.xyz, v.p), 0.01) * sqrt(max(1.0 - r * r, 0.05)) + (n - 0.5) * 0.6); let lit = F.amb.rgb * 1.1 + F.sunCol.rgb * (0.10 + 0.42 * max(dot(puff, F.sun.xyz), 0.0)) + glow(v.p) * 0.5; let uv = (v.p.xz - F.player.xz) / (2.0 * F.misc.x) + 0.5;
+    return vec4f(fogged(v.c.rgb * lit, v.p) * a, a) * air;
   }
   if (kind == 4) { let a = step(max(abs(v.q.x), abs(v.q.y)), 0.55); return vec4f(v.c.rgb * a * (0.7 + 0.8 * v.c.a) * fogk, a); }
-  if (kind == 1) { let g = exp(-v.q.y * v.q.y * 5.0) * smoothstep(1.0, 0.3, abs(v.q.x)); return vec4f(mix(v.c.rgb, vec3f(1.0), g * 0.4) * g * 2.6 * fogk, 0.0); }
-  let g = exp(-r * r * 4.5) * smoothstep(1.0, 0.7, r); return vec4f(mix(v.c.rgb, vec3f(1.0), g * 0.35 * (1.0 - u)) * g * 1.9 * fogk, 0.0);
+  if (kind == 1) { let g = exp(-v.q.y * v.q.y * 5.0) * smoothstep(1.0, 0.3, abs(v.q.x)); return vec4f(mix(v.c.rgb, vec3f(1.0), g * 0.4) * g * 2.6 * fogk * air, 0.0); }
+  let g = exp(-r * r * 4.5) * smoothstep(1.0, 0.7, r); return vec4f(mix(v.c.rgb, vec3f(1.0), g * 0.35 * (1.0 - u)) * g * 1.9 * fogk * air, 0.0);
 }

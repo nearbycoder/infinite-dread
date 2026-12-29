@@ -3,14 +3,13 @@ struct V { @builtin(position) pos: vec4f, @location(0) q: vec2f }
 @fragment fn fs(v: V) -> @location(0) vec4f {
   let w = F.ivp * vec4f(v.q, 0.5, 1.0); let d = normalize(w.xyz / w.w - F.eye.xyz);
   var c = skyColor(d); let t = F.eye.w; let dread = F.player.w;
-  // Clouds: two sheets sliding over each other.
+  // Clouds: two sheets sliding over each other, thicker in the middle, burning along the edge that faces the sun.
   if (d.y > 0.015) {
-    let u = d.xz / (d.y + 0.12);
-    let a = fbm3(u * 1.1 + t * 0.006) ; let b = fbm3(u * 2.3 - t * 0.009 + 5.0);
-    let cl = smoothstep(0.44, 0.74, a * 0.6 + b * 0.4) * smoothstep(0.015, 0.2, d.y);
-    let lit = max(dot(d, F.sun.xyz), 0.0);
-    let cc = mix(F.skyTop.rgb * 0.75 + F.skyLow.rgb * 0.3, F.sunCol.rgb * 0.16 + F.skyLow.rgb * 0.75, pow(lit, 3.0) * 0.8 + 0.12);
-    c = mix(c, cc, cl * 0.5);
+    let u = d.xz / (d.y + 0.12); let su = normalize(F.sun.xz + 0.0001) * 0.16;
+    let dens = fbm3(u * 1.1 + t * 0.006) * 0.55 + fbm3(u * 2.3 - t * 0.009 + 5.0) * 0.33 + fbm3(u * 6.1 + t * 0.011) * 0.12; let ahead = fbm3((u + su) * 1.1 + t * 0.006) * 0.6 + fbm3((u + su) * 2.3 - t * 0.009 + 5.0) * 0.4;
+    let cl = smoothstep(0.43, 0.70, dens) * smoothstep(0.015, 0.2, d.y); let lit = max(dot(d, F.sun.xyz), 0.0); let open = clamp(0.5 + (dens - ahead) * 3.2, 0.0, 1.0); let rim = smoothstep(0.0, 0.35, cl) * (1.0 - smoothstep(0.35, 0.9, cl));
+    let dark = F.skyTop.rgb * 0.70 + F.skyLow.rgb * 0.22; let cc = dark + (F.sunCol.rgb * 0.16 + F.skyLow.rgb * 0.45) * open * (0.35 + 0.65 * lit) + F.sunCol.rgb * rim * pow(lit, 5.0) * 0.55;
+    c = mix(c, cc, cl * 0.72);
     let sp = d * 120.0; let st = floor(sp); let h = fract(sin(dot(st, vec3f(12.99, 78.23, 37.72))) * 43758.5);
     c += vec3f(0.8, 0.85, 1.0) * 1.6 * step(0.993, h) * smoothstep(0.30, 0.0, length(fract(sp) - 0.5)) * fract(h * 713.0) * (0.5 + 0.5 * sin(t * 2.0 + h * 900.0)) * F.sun.w * (1.0 - cl);
   }

@@ -1,17 +1,51 @@
 /// forge [OUT_DIR]: rebuild every asset pack. Output is deterministic: same source, same bytes.
 namespace forge
 
-pub struct Forge { pack: Pack, seed: u32, verts: u64 }
+pub struct Forge { pack: Pack, seed: u32, verts: u64, only: Vec<str> }
+priv fn Forge.wants(f: Forge, name: str) -> bool { if f.only.len() == 0 { return true }; for o in f.only { if o == name { return true } }; false }
 
-priv fn Forge.new() -> Forge { Forge { pack: Pack.new(), seed: 0u32, verts: 0 } }
+priv fn Forge.new(only: Vec<str>) -> Forge { Forge { pack: Pack.new(), seed: 0u32, verts: 0, only: only.clone() } }
 
-/// Build one asset at three levels of detail. `ground` darkens contact with Y = 0.
-priv fn Forge.make(mut f: Forge, name: str, build: fn(mut Kit) -> (), ao: f32 = 0.72, ground: bool = true) {
+/// Build one asset at three levels of detail: shape it, fire the clay once, simplify that twice more.
+/// `ground` darkens contact with Y = 0.
+priv fn Forge.make(mut f: Forge, name: str, build: fn(mut Kit) -> (), ao: f32 = 0.72, ground: bool = true, wet: bool = true) fails { bloodshot.Error } {
     f.seed += 1u32
+    if !f.wants(name) { return }
+    let clay = Clay { lumps: [], inks: [], seed: 0u32 }
+    let body = bloodshot.Mesh3D {}
+    let cell: f32 = 0.0
     for lod in 0..3 {
         let k = Kit.new(lod, f.seed)
+        k.wet = wet
         build(mut k)
+        if lod == 0 {
+            clay = Clay { lumps: k.clay.lumps.clone(), inks: k.clay.inks.clone(), seed: 0u32 }
+            if clay.lumps.len() > 0 { let (m, c) = clay.fire(k.res, 0.0)?; body = m; cell = c }
+        }
+        if clay.lumps.len() > 0 {
+            // Parts laid down as plain triangles (blades, cloth) come out of the same budget.
+            let spent = (k.m.indices.len() / 3).to_u32()
+            let left = if k.keep[lod] > spent + k.keep[lod] / 3u32 { k.keep[lod] - spent } else { k.keep[lod] / 3u32 }
+            let spec = bloodshot.DecimateSpec { target_tris: left, crease_deg: 65.0, preserve_border: false }
+            if lod == 0 {
+                body = body.decimated(bloodshot.DecimateSpec { target_tris: k.keep[0] * 5u32, crease_deg: 65.0, preserve_border: false })
+                let own = clay.owners(body)
+                body = body.decimated(spec, own)
+            } else {
+                // Holes and thin bridges stop simplification, so fire again on a coarser grid until the budget is met.
+                let res: f32 = if lod == 1 { 84.0 } else { 36.0 }
+                for go in 0..6 {
+                    let (m, c) = clay.fire(res, if lod == 1 { 0.18 } else { 0.30 })?
+                    body = m.decimated(spec)
+                    cell = c
+                    if (body.indices.len() / 3).to_u32() <= left + left / 6u32 { break }
+                    res *= 0.78
+                }
+            }
+            k.glaze(clay, body, cell * (if lod == 0 { 1.0 } else { 0.5 }))
+        }
         if ao > 0.0 { k.occlude(ao, ground) }
+        k.settle()
         f.verts += k.m.positions.len()
         f.pack.add(name, k)
     }
@@ -24,124 +58,135 @@ priv fn save(dir: str, name: str, f: Forge) needs { std.sys.Stdio, std.sys.Fs } 
 }
 
 /// Order matters: the simulation refers to creatures by index (sim/content/creatures.blood).
-priv fn creatures() -> Forge {
-    let f = Forge.new()
-    f.make("husk", husk)
-    f.make("gravebow", gravebow)
-    f.make("tomb_warden", tomb_warden)
-    f.make("crawler", crawler)
-    f.make("bone_brute", bone_brute)
-    f.make("imp", imp)
-    f.make("hornback", hornback)
-    f.make("ember_wisp", ember_wisp, 0.3, false)
-    f.make("ash_fiend", ash_fiend, 0.5, false)
-    f.make("infernal", infernal)
-    f.make("direwolf", direwolf)
-    f.make("rotbear", rotbear)
-    f.make("chitter", chitter)
-    f.make("widow", widow)
-    f.make("gorgeworm", gorgeworm)
-    f.make("sporeling", sporeling)
-    f.make("gargoyle", gargoyle)
-    f.make("shardling", shardling, 0.3, false)
-    f.make("sentinel", sentinel, 0.5, false)
-    f.make("cogwork", cogwork)
-    f.make("voidling", voidling, 0.4, false)
-    f.make("starspawn", starspawn)
-    f.make("anomaly", anomaly, 0.4, false)
-    f.make("frost_revenant", frost_revenant)
-    f.make("drowned", drowned)
-    f.make("cultist", cultist)
-    f.make("ossuary", ossuary)
-    f.make("mother_hollow", mother_hollow)
-    f.make("vharuun", vharuun)
-    f.make("cindergaunt", cindergaunt)
-    f.make("rimewyrm", rimewyrm)
-    f.make("choir", choir)
-    f.make("tidebell", tidebell)
-    f.make("lidless", lidless, 0.6, false)
+priv fn creatures(only: Vec<str>) -> Forge fails { bloodshot.Error } {
+    let f = Forge.new(only)
+    f.make("husk", husk)?
+    f.make("gravebow", gravebow)?
+    f.make("tomb_warden", tomb_warden)?
+    f.make("crawler", crawler)?
+    f.make("bone_brute", bone_brute)?
+    f.make("imp", imp)?
+    f.make("hornback", hornback)?
+    f.make("ember_wisp", ember_wisp, 0.3, false)?
+    f.make("ash_fiend", ash_fiend, 0.5, false)?
+    f.make("infernal", infernal)?
+    f.make("direwolf", direwolf)?
+    f.make("rotbear", rotbear)?
+    f.make("chitter", chitter)?
+    f.make("widow", widow)?
+    f.make("gorgeworm", gorgeworm)?
+    f.make("sporeling", sporeling)?
+    f.make("gargoyle", gargoyle)?
+    f.make("shardling", shardling, 0.3, false)?
+    f.make("sentinel", sentinel, 0.5, false)?
+    f.make("cogwork", cogwork)?
+    f.make("voidling", voidling, 0.4, false)?
+    f.make("starspawn", starspawn)?
+    f.make("anomaly", anomaly, 0.4, false)?
+    f.make("frost_revenant", frost_revenant)?
+    f.make("drowned", drowned)?
+    f.make("cultist", cultist)?
     f
 }
 
-priv fn heroes() -> Forge {
-    let f = Forge.new()
-    f.make("vane", vane)
-    f.make("quill", quill)
-    f.make("loam", loam)
-    f.make("ferro", ferro)
-    f.make("bramble", bramble)
-    f.make("tallow", tallow)
-    f.make("odell", odell)
-    f.make("harrow", harrow)
-    f.make("orb", orb, 0.0)
-    f.make("shard", shard, 0.0)
-    f.make("glaive", glaive, 0.0)
-    f.make("wisp", wisp, 0.0)
-    f.make("saw", saw, 0.0)
-    f.make("star", star, 0.0)
-    f.make("hornet", hornet, 0.0)
-    f.make("meteor", meteor, 0.0)
-    f.make("crescent", crescent, 0.0)
-    f.make("sword", sword_fx, 0.0)
-    f.make("drone", drone, 0.5, false)
-    f.make("turret", turret, 0.5)
-    f.make("gem", gem, 0.0)
-    f.make("coin", coin, 0.0)
-    f.make("heart", heart, 0.0)
-    f.make("magnet", magnet, 0.0)
-    f.make("funnel", funnel, 0.0)
+/// The eight colossi follow the creatures in the mesh table.
+priv fn colossi(only: Vec<str>) -> Forge fails { bloodshot.Error } {
+    let f = Forge.new(only)
+    f.make("ossuary", ossuary)?
+    f.make("mother_hollow", mother_hollow)?
+    f.make("vharuun", vharuun)?
+    f.make("cindergaunt", cindergaunt)?
+    f.make("rimewyrm", rimewyrm)?
+    f.make("choir", choir)?
+    f.make("tidebell", tidebell)?
+    f.make("lidless", lidless, 0.6, false)?
     f
 }
 
-priv fn props() -> Forge {
-    let f = Forge.new()
-    f.make("oak", oak)
-    f.make("autumn", autumn)
-    f.make("deadtree", deadtree)
-    f.make("elderwood", elderwood)
-    f.make("pine", pine)
-    f.make("shroom", shroom)
-    f.make("bush", bush)
-    f.make("boulder", boulder)
-    f.make("spire", spire)
-    f.make("basalt", basalt)
-    f.make("icespire", icespire, 0.4)
-    f.make("crystal", crystal, 0.4)
-    f.make("ribcage", ribcage)
-    f.make("bigskull", bigskull)
-    f.make("grave", grave)
-    f.make("cross", cross)
-    f.make("pillar", pillar)
-    f.make("broken", broken)
-    f.make("wall", wall)
-    f.make("arch", arch)
-    f.make("cottage", cottage)
-    f.make("ruinhouse", ruinhouse)
-    f.make("townhouse", townhouse)
-    f.make("gothic", gothic)
-    f.make("keep", keep)
-    f.make("obelisk", obelisk)
-    f.make("waystone", waystone)
-    f.make("shrine", shrine)
-    f.make("chest", chest)
-    f.make("rift", rift)
-    f.make("lamp", lamp)
-    f.make("fence", fence)
-    f.make("statue", statue)
-    f.make("wreck", wreck)
-    f.make("coral", coral)
-    f.make("floater", floater)
-    f.make("banner", banner)
-    f.make("hearth", hearth)
-    f.make("stall", stall)
+priv fn heroes(only: Vec<str>) -> Forge fails { bloodshot.Error } {
+    let f = Forge.new(only)
+    f.make("vane", vane)?
+    f.make("quill", quill)?
+    f.make("loam", loam)?
+    f.make("ferro", ferro)?
+    f.make("bramble", bramble)?
+    f.make("tallow", tallow)?
+    f.make("odell", odell)?
+    f.make("harrow", harrow)?
+    f.make("orb", orb, 0.0)?
+    f.make("shard", shard, 0.0)?
+    f.make("glaive", glaive, 0.0)?
+    f.make("wisp", wisp, 0.0)?
+    f.make("saw", saw, 0.0)?
+    f.make("star", star, 0.0)?
+    f.make("hornet", hornet, 0.0)?
+    f.make("meteor", meteor, 0.0)?
+    f.make("crescent", crescent, 0.0)?
+    f.make("sword", sword_fx, 0.0)?
+    f.make("drone", drone, 0.5, false)?
+    f.make("turret", turret, 0.5)?
+    f.make("gem", gem, 0.0)?
+    f.make("coin", coin, 0.0)?
+    f.make("heart", heart, 0.0)?
+    f.make("magnet", magnet, 0.0)?
+    f.make("funnel", funnel, 0.0)?
     f
 }
 
-pub fn main() needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+priv fn props(only: Vec<str>) -> Forge fails { bloodshot.Error } {
+    let f = Forge.new(only)
+    f.make("oak", oak)?
+    f.make("autumn", autumn)?
+    f.make("deadtree", deadtree)?
+    f.make("elderwood", elderwood)?
+    f.make("pine", pine)?
+    f.make("shroom", shroom)?
+    f.make("bush", bush)?
+    f.make("boulder", boulder)?
+    f.make("spire", spire)?
+    f.make("basalt", basalt)?
+    f.make("icespire", icespire, 0.4)?
+    f.make("crystal", crystal, 0.4)?
+    f.make("ribcage", ribcage)?
+    f.make("bigskull", bigskull)?
+    f.make("grave", grave)?
+    f.make("cross", cross)?
+    f.make("pillar", pillar)?
+    f.make("broken", broken)?
+    f.make("wall", wall)?
+    f.make("arch", arch)?
+    f.make("cottage", cottage)?
+    f.make("ruinhouse", ruinhouse)?
+    f.make("townhouse", townhouse)?
+    f.make("gothic", gothic)?
+    f.make("keep", keep)?
+    f.make("obelisk", obelisk)?
+    f.make("waystone", waystone)?
+    f.make("shrine", shrine)?
+    f.make("chest", chest)?
+    f.make("rift", rift)?
+    f.make("lamp", lamp)?
+    f.make("fence", fence)?
+    f.make("statue", statue)?
+    f.make("wreck", wreck)?
+    f.make("coral", coral)?
+    f.make("floater", floater)?
+    f.make("banner", banner)?
+    f.make("hearth", hearth)?
+    f.make("stall", stall)?
+    f
+}
+
+/// forge OUT_DIR [creatures|colossi|heroes|props|all] [name...]: names build just those models, for a quick look.
+pub fn main() needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, bloodshot.Error } {
     let args = std.os.args()
     let dir = if args.len() > 0 { args[0].clone() } else { "web/assets" }
+    let what = if args.len() > 1 { args[1].clone() } else { "all" }
+    let only: Vec<str> = []
+    for i in 2..args.len() { only.push(args[i].clone()) }
     std.sys.Fs.make_dir_all(dir)?
-    save(dir, "creatures.glb", creatures())?
-    save(dir, "heroes.glb", heroes())?
-    save(dir, "props.glb", props())?
+    if what == "all" || what == "creatures" { save(dir, "creatures.glb", creatures(only.clone())?)? }
+    if what == "all" || what == "colossi" { save(dir, "colossi.glb", colossi(only.clone())?)? }
+    if what == "all" || what == "heroes" { save(dir, "heroes.glb", heroes(only.clone())?)? }
+    if what == "all" || what == "props" { save(dir, "props.glb", props(only.clone())?)? }
 }

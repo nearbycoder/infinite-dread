@@ -2,7 +2,11 @@
 /// animation all keep working.
 namespace forge
 
-pub fn Kit.grow(mut k: Kit, s: f32) {
+/// Everything after this line of thought is measured at the grown size; the kit scales at the end.
+pub fn Kit.grow(mut k: Kit, s: f32) { k.scale = s }
+pub fn Kit.settle(mut k: Kit) {
+    let s = k.scale
+    if s == 1.0 { return }
     for i in 0..k.m.positions.len() { k.m.positions[i] = k.m.positions[i].mul(s) }
     for i in 0..k.rig.len() / 4 { for j in 1..4 { k.rig[i * 4 + j] *= s } }
 }

@@ -11,18 +11,18 @@ import { load, store } from './save.js'
 import { FEATS, PLACE, EVENT } from './meta.js'
 import { sigil, statIcon, boonIcon, RARITY } from './sigils.js'
 import { clamp } from './math.js'
-const SHADERS = ['common', 'light', 'terrain', 'mesh', 'grass', 'sky', 'water', 'decal', 'particle', 'arc', 'splat', 'post', 'digits']
-const MB = { 'creatures.glb': 5.51, 'heroes.glb': 1.67, 'props.glb': 5.84, 'dread.wasm': .33 }
+const SHADERS = ['common', 'light', 'terrain', 'mesh', 'grass', 'sky', 'water', 'decal', 'particle', 'arc', 'splat', 'post', 'digits', 'bake', 'deep', 'air', 'flat']
+const MB = { 'creatures.glb': 9, 'colossi.glb': 4, 'heroes.glb': 4, 'props.glb': 8, 'dread.wasm': .33 }
 export class Game {
   constructor(el) { this.canvas = el.canvas; this.save = load(); this.state = 'boot'; this.mode = 0; this.pop = 62; this.clock = 1; this.frame = 0; this.mood = {}; this.cam = new Camera(); this.perf = { fps: 60, sim: 0, cpu: 0 }; this.slow = 0; this.root = new URL('..', import.meta.url).href }
   async boot(progress = () => {}) {
     const total = Object.values(MB).reduce((a, b) => a + b) * 1e6; let got = 0; const tick = (n) => progress(Math.min(.86, (got += n) / total * .86), 'Waking them up')
     const get = (f) => fetchBytes(`${this.root}assets/${f}`, tick), gpu = await createGpu()
     await Promise.all([document.fonts.load('700 40px "Grenze Gotisch"'), document.fonts.load('400 20px Grenze')]).catch(() => {})
-    const [wasm, c, h, p, sh] = await Promise.all([get('dread.wasm').then((b) => WebAssembly.compile(b)), get('creatures.glb'), get('heroes.glb'), get('props.glb'), Promise.all(SHADERS.map((n) => fetch(`${this.root}shaders/${n}.wgsl`).then((r) => r.text())))])
+    const [wasm, c, b, h, p, sh] = await Promise.all([get('dread.wasm').then((b) => WebAssembly.compile(b)), get('creatures.glb'), get('colossi.glb'), get('heroes.glb'), get('props.glb'), Promise.all(SHADERS.map((n) => fetch(`${this.root}shaders/${n}.wgsl`).then((r) => r.text())))])
     this.mod = wasm; progress(.9, 'Lighting the sky'); await 0
     const q = this.save.settings.quality; this.auto = q === 'auto'; this.quality = this.auto ? (matchMedia('(pointer: coarse)').matches ? 'low' : 'high') : q
-    this.R = new Renderer(gpu, this.canvas, Object.fromEntries(SHADERS.map((n, i) => [n, sh[i]])), packMeshes([c, h, p]), this.quality)
+    this.R = new Renderer(gpu, this.canvas, Object.fromEntries(SHADERS.map((n, i) => [n, sh[i]])), packMeshes([c, b, h, p]), this.quality)
     gpu.dev.lost.then((i) => { if (i.reason !== 'destroyed') this.onFatal?.('The graphics device was lost. Reload the page to carry on. Your save is safe.') })
     const s = await Sim.open(this.mod, { mode: MODE.attract }); this.cat = s.catalog(); this.audio = new Audio(this.save.settings); this.input = new Input(this.canvas, this.save.settings.binds)
   }
