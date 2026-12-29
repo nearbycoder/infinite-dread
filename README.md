@@ -44,7 +44,11 @@ Open <http://localhost:8080/>. The game itself is at `/play/`. You need Node 22 
 | `VSYNC=1 node tools/bench.mjs high` | Frame cost against horde size, in Chrome |
 | `node tools/tour.mjs out` | Walks every screen in Chrome and saves pictures |
 | `node tools/listen.mjs out all-cues` | Renders the music and effects to WAV files and measures them |
-| `node tools/site.mjs` | Rewrites the home page from the game's own catalog |
+| `node tools/sheet.mjs out.jpg 4 a.jpg b.jpg` | Puts pictures side by side on one sheet, four across |
+| `node tools/press.mjs` | Retakes the pictures on the home page |
+| `node tools/site.mjs` | Rewrites the home page from the game's own catalog. Run it after new pictures. |
+| `node tools/kit.mjs` | Copies the numbers the cards quote out of the rules. Run it after changing abilities. |
+| `node tools/stationery.mjs` | Regenerates the paper, ink, wax and gold in `web/art` |
 
 More: [architecture](docs/architecture.md), [adding content](docs/adding-content.md), [host interface](docs/host-interface.md), [performance](docs/performance.md), [what is done and what is not](docs/status.md), [contributing](CONTRIBUTING.md).
 

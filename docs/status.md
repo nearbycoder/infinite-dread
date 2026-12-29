@@ -20,7 +20,7 @@ The design asks for a very large game. This is its first milestone: one complete
 | Visible crowd | 10,000 | reached; see [performance](performance.md) |
 | Simulated crowd | 100,000 | not reached: 24,576 as individuals, the rest as marching groups |
 
-Not started: equipment and its rarities, dungeons, prestige beyond the Refuge, quests, cloud saves, co-op, accessibility beyond key binding, contrast, shake and reduced motion.
+Not started: equipment and its rarities, dungeons, prestige beyond the Refuge, quests, cloud saves, co-op, screen reader support for the fight itself. Key binding, text size, contrast, danger circles in a second colour, shake and reduced motion are in, and every menu works by keyboard or controller.
 
 ## Tested, and not
 
