@@ -22,7 +22,8 @@ priv fn Forge.make(mut f: Forge, name: str, build: fn(mut Kit) -> (), ao: f32 = 
             clay = Clay { lumps: k.clay.lumps.clone(), inks: k.clay.inks.clone(), seed: 0u32 }
             if clay.lumps.len() > 0 { let (m, c) = clay.fire(k.res, 0.0)?; body = m; cell = c }
         }
-        if clay.lumps.len() > 0 {
+        // `Kit.crowd` dries the kit when it has already finished a middle or low level itself.
+        if clay.lumps.len() > 0 && k.wet {
             // Parts laid down as plain triangles (blades, cloth) come out of the same budget.
             let spent = (k.m.indices.len() / 3).to_u32()
             let left = if k.keep[lod] > spent + k.keep[lod] / 3u32 { k.keep[lod] - spent } else { k.keep[lod] / 3u32 }

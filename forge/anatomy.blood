@@ -513,3 +513,541 @@ pub fn Kit.mane(mut k: Kit, a: bloodshot.V3, b: bloodshot.V3, n: u64, tall: f32,
     }
     k.blend(0.02)
 }
+
+// ---------------------------------------------------------------------------------------------
+// Fine work: thin and sharp things laid down as triangles, because clay thinner than a cell is lost.
+
+/// The same "random" number for the same thing at every level of detail, so nothing jumps about as you approach.
+pub fn chance(i: u64, salt: f32) -> f32 { let s = std.f32.sin(i.to_f32() * 12.9898 + salt * 78.233) * 43758.547; s - std.f32.floor(s) }
+
+/// A smooth tube through points. `flat` squashes it across `up`; a radius of nothing closes it to a point.
+pub fn Kit.loft(mut k: Kit, pts: [bloodshot.V3], rad: [f32], sides: u64, up: bloodshot.V3 = v(0.0, 1.0, 0.0), flat: f32 = 1.0) {
+    let n = pts.len()
+    let f = bloodshot.Mesh3D {}
+    for i in 0..n {
+        let i0 = if i == 0 { 0u64 } else { i - 1 }
+        let i1 = std.num.min(i + 1, n - 1)
+        let run = pts[i1].sub(pts[i0])
+        let t = run.unit()
+        let x = up.cross(t)
+        if x.length() < 0.08 { x = v(1.0, 0.0, 0.0).cross(t) }
+        if x.length() < 0.08 { x = v(0.0, 0.0, 1.0).cross(t) }
+        x = x.unit()
+        let y = t.cross(x)
+        let lean = (rad[i0] - rad[i1]) / (run.length() + 0.0001)
+        for j in 0..sides {
+            let a = j.to_f32() * 6.28318 / sides.to_f32() + 0.785
+            let c = std.f32.cos(a)
+            let s = std.f32.sin(a)
+            f.vertex(pts[i].add(x.mul(c * rad[i])).add(y.mul(s * rad[i] * flat)), x.mul(c * flat).add(y.mul(s)).unit().add(t.mul(lean)).unit(), 0.0, 0.0)
+        }
+    }
+    for i in 0..n - 1 {
+        for j in 0..sides {
+            let a = i * sides + j
+            let b = i * sides + (j + 1) % sides
+            if rad[i] > 0.0001 { f.triangle(a, b, b + sides) }
+            if rad[i + 1] > 0.0001 { f.triangle(a, b + sides, a + sides) }
+        }
+    }
+    k.m.push_mesh(f, bloodshot.Transform3D {})
+    k.seal()
+}
+
+/// Claw, tooth, thorn: a cone whose middle is pushed by `hook`.
+pub fn Kit.fang(mut k: Kit, a: bloodshot.V3, b: bloodshot.V3, r: f32, hook: bloodshot.V3 = v(0.0, 0.0, 0.0)) {
+    if k.lod == 0u64 && hook.length() > 0.0001 {
+        k.loft([a, mixv(a, b, 0.35).add(hook.mul(0.9)), mixv(a, b, 0.7).add(hook.mul(0.84)), b], [r, r * 0.80, r * 0.46, 0.0], 6)
+    } else { k.loft([a, b], [r, 0.0], k.by(6, 4, 3)) }
+}
+
+/// A lock of fur, hair or weed: a flat, tapering curl.
+pub fn Kit.tress(mut k: Kit, a: bloodshot.V3, way: bloodshot.V3, droop: bloodshot.V3, wide: f32) {
+    let up = way.cross(droop)
+    let u = if up.length() < 0.0001 { v(1.0, 0.0, 0.0) } else { up.cross(way).unit() }
+    let m = a.add(way.mul(0.5)).add(droop.mul(0.28))
+    let e = a.add(way).add(droop)
+    if k.lod == 0u64 { k.loft([a, a.add(way.mul(0.26)).add(droop.mul(0.08)), m.add(way.mul(0.12)).add(droop.mul(0.12)), e], [wide * 0.55, wide, wide * 0.72, 0.0], 4, u, 0.38) } else { k.loft([a, m, e], [wide * 0.8, wide, 0.0], 3, u, 0.45) }
+}
+
+/// Colour the vertices laid since `from`: `f` gets a height between `lo` and `hi` as 0..1 and returns how much of the colour is left.
+pub fn Kit.stain(mut k: Kit, from: u64, lo: f32, hi: f32, dirt: bloodshot.V3, power: f32) {
+    for i in from..k.m.positions.len() {
+        let t = std.f32.clamp((k.m.positions[i].y - lo) / (hi - lo), 0.0, 1.0)
+        let q = std.f32.pow(1.0 - t, power)
+        k.col[i * 4] = k.col[i * 4] * (1.0 - q) + dirt.x * q
+        k.col[i * 4 + 1] = k.col[i * 4 + 1] * (1.0 - q) + dirt.y * q
+        k.col[i * 4 + 2] = k.col[i * 4 + 2] * (1.0 - q) + dirt.z * q
+    }
+}
+
+/// Torn cloth hung round a waist or a neck, from angle `from` to `to` (0 is the front, positive is the right).
+/// Every thread of the hem ends somewhere else, and the last hand's breadth has been in the mud.
+pub fn Kit.tatter(mut k: Kit, c: bloodshot.V3, len: f32, r0: f32, r1: f32, flat: f32, from: f32, to: f32, torn: f32, salt: f32) {
+    let arc = std.f32.abs(to - from)
+    let n = k.by(std.num.max(6u64, std.num.min(34u64, (arc * std.f32.max(r0, r1) / 0.030).to_u64())), std.num.max(4u64, (arc * 1.9).to_u64()), std.num.max(2u64, (arc * 0.95).to_u64()))
+    let rows = if k.lod == 2u64 && r1 > r0 * 1.55 { 2u64 } else { k.by(5, 2, 1) }
+    let f = bloodshot.Mesh3D {}
+    for i in 0..n + 1 {
+        let q = i.to_f32() / n.to_f32()
+        let a = from + (to - from) * q
+        let slow = 0.5 + 0.5 * std.f32.sin(a * 2.7 + salt * 5.0) * std.f32.cos(a * 1.3 + salt)
+        let sharp = if k.lod == 0u64 { chance(i, salt) } else { 0.35 + 0.3 * chance(i, salt) }
+        let l = len * (1.0 - torn * (0.45 * slow + 0.55 * sharp * sharp))
+        for j in 0..rows + 1 {
+            let d = j.to_f32() / rows.to_f32()
+            let fold = std.f32.sin(a * 9.0 + salt * 3.0) * 0.055 + std.f32.sin(a * 17.0 + salt) * 0.022
+            // A mantle falls off the shoulders before it falls down.
+            let out = if r1 > r0 * 1.55 { std.f32.sqrt(d) } else { d }
+            let r = r0 + (r1 - r0) * out + (if k.lod == 0u64 { fold * d * (r0 + r1) * 1.3 } else { 0.0 })
+            let sway = std.f32.sin(d * 4.0 + a * 2.0 + salt) * 0.012 * d
+            let s = std.f32.sin(a)
+            let o = std.f32.cos(a)
+            let tip = (std.f32.cos(a * 9.0 + salt * 3.0) * 0.45) * d
+            f.vertex(v(c.x + s * r + sway, c.y - l * d, c.z + o * r * flat), v(s - o * tip, 0.18, o + s * tip).unit(), 0.0, 0.0)
+        }
+    }
+    for i in 0..n {
+        for j in 0..rows {
+            let a = i * (rows + 1) + j
+            let b = a + rows + 1
+            if to > from { f.triangle(a, a + 1, b + 1); f.triangle(a, b + 1, b) } else { f.triangle(a, b + 1, a + 1); f.triangle(a, b, b + 1) }
+        }
+    }
+    let at = k.m.positions.len()
+    let was = k.grit
+    k.grit = 0.16
+    k.m.push_mesh(f, bloodshot.Transform3D {})
+    k.seal()
+    k.grit = was
+    k.stain(at, c.y - len, c.y - len * 0.25, v(k.paint.x * 0.22 + 0.006, k.paint.y * 0.22 + 0.005, k.paint.z * 0.22 + 0.004), 1.6)
+}
+
+/// A pair of burning eyes, slanted by `tilt` (positive scowls, negative pleads). Real triangles at every
+/// distance, and wider with it, so a crowd still looks back at you.
+pub fn Kit.glints(mut k: Kit, c: bloodshot.V3, spread: f32, rx: f32, ry: f32, tilt: f32, color: u32, glow: f32) {
+    for i in 0..2 { let s = side(i); k.glint(v(c.x + s * spread, c.y, c.z), rx, ry, s * tilt, color, glow) }
+}
+pub fn Kit.glint(mut k: Kit, c: bloodshot.V3, rx: f32, ry: f32, roll: f32, color: u32, glow: f32) {
+    let was = k.mat
+    let c = c
+    // The middle level is modelled a little fat, which would swallow an eye set deep in its socket.
+    if k.lod == 1u64 && k.clay.lumps.len() > 0 { let from = v(c.x, c.y, c.z - rx * 2.0); let out = k.skin_at(from, ahead(), rx * 2.5) - rx * 2.0; if out > -rx && out < rx * 3.0 { c = v(c.x, c.y, c.z + std.f32.max(0.0, out) + rx * 0.35) } }
+    let grit = k.grit
+    k.lit(color, glow)
+    k.mat = GLASS
+    k.grit = 0.0
+    let far: f32 = if k.lod == 0u64 { 1.0 } else if k.lod == 1u64 { 1.3 } else if rx < 0.03 { 2.0 } else { 1.55 }
+    let n = k.by(10, 6, 4)
+    let rings = k.by(3, 1, 1)
+    let f = bloodshot.Mesh3D {}
+    let x = v(std.f32.cos(roll), std.f32.sin(roll), 0.0)
+    let y = v(-std.f32.sin(roll), std.f32.cos(roll), 0.0)
+    let deep = std.f32.min(rx, ry)
+    f.vertex(v(c.x, c.y, c.z + deep * (if k.lod == 0u64 { 1.0 } else { 1.5 })), v(0.0, 0.0, 1.0), 0.0, 0.0)
+    for r in 0..rings {
+        let t = (r + 1).to_f32() / rings.to_f32()
+        let w = std.f32.sin(t * 1.5708)
+        let h = std.f32.cos(t * 1.5708)
+        for j in 0..n {
+            let a = j.to_f32() * 6.28318 / n.to_f32()
+            let p = x.mul(std.f32.cos(a) * rx * w * far).add(y.mul(std.f32.sin(a) * ry * w * far))
+            f.vertex(c.add(p).add(v(0.0, 0.0, deep * h)), p.unit().mul(w).add(v(0.0, 0.0, h + 0.2)).unit(), 0.0, 0.0)
+        }
+    }
+    for j in 0..n { f.triangle(0, 1 + j, 1 + (j + 1) % n) }
+    for r in 0..rings - 1 { for j in 0..n { let a = 1 + r * n + j; let b = 1 + r * n + (j + 1) % n; f.triangle(a, a + n, b + n); f.triangle(a, b + n, b) } }
+    k.m.push_mesh(f, bloodshot.Transform3D {})
+    k.seal()
+    k.mat = was
+    k.grit = grit
+}
+
+// ---------------------------------------------------------------------------------------------
+// The crowd: what a creature is at twenty and at sixty metres.
+
+priv fn area_of(m: bloodshot.Mesh3D) -> f32 {
+    let sum: f32 = 0.0
+    for t in 0..m.indices.len() / 3 { let a = m.positions[m.indices[t * 3].to_u64()]; sum += m.positions[m.indices[t * 3 + 1].to_u64()].sub(a).cross(m.positions[m.indices[t * 3 + 2].to_u64()].sub(a)).length() * 0.5 }
+    sum
+}
+priv fn Clay.shaped(c: Clay, cell: f32, puff: f32) -> bloodshot.Mesh3D {
+    let lo = v(1000.0, 1000.0, 1000.0)
+    let hi = v(-1000.0, -1000.0, -1000.0)
+    for l in c.lumps { if l.cut { continue }; let r = l.reach + 0.05; lo = v(std.f32.min(lo.x, l.mid.x - r), std.f32.min(lo.y, l.mid.y - r), std.f32.min(lo.z, l.mid.z - r)); hi = v(std.f32.max(hi.x, l.mid.x + r), std.f32.max(hi.y, l.mid.y + r), std.f32.max(hi.z, l.mid.z + r)) }
+    let s = hi.sub(lo)
+    let res = std.f32.clamp(std.f32.max(s.x, std.f32.max(s.y, s.z)) / cell, 10.0, 110.0)
+    try { let (m, _) = c.fire(res, puff)?; move m } catch { bloodshot.Error { .. } => bloodshot.Mesh3D {} }
+}
+
+/// Call last. At the middle and low levels this fires each limb on its own instead of the whole body at
+/// once: legs never web together, joints never tear, and the head gets the triangles the eye goes to.
+/// `tall` is the creature's height; lumps too small to see at that distance are left out.
+pub fn Kit.crowd(mut k: Kit, tall: f32, head: f32 = 2.0) {
+    if k.lod == 0u64 { return }
+    let far = k.lod == 2u64
+    let least = tall * (if far { 0.040 } else { 0.016 })
+    let limb: Vec<u64> = []
+    let tag: Vec<f32> = []
+    let hub: Vec<bloodshot.V3> = []
+    for i in k.clay.inks {
+        let at = tag.len()
+        for j in 0..tag.len() { if tag[j] == i.part && hub[j].sub(i.pivot).length() < 0.001 { at = j } }
+        if at == tag.len() { tag.push(i.part); hub.push(i.pivot) }
+        limb.push(at)
+    }
+    let spent = (k.m.indices.len() / 3).to_f32()
+    let whole = k.keep[k.lod].to_f32()
+    let left = std.f32.max(whole * 0.55, whole - spent)
+    let parts: Vec<Clay> = []
+    let shells: Vec<bloodshot.Mesh3D> = []
+    let share: Vec<f32> = []
+    let sum: f32 = 0.0
+    let cell = tall * (if far { 0.019 } else { 0.0115 })
+    for g in 0..tag.len() {
+        let c = Clay { lumps: [], inks: k.clay.inks.clone(), seed: 0u32 }
+        let solid: u64 = 0
+        for l in k.clay.lumps {
+            if l.reach < least || (!l.cut && limb[l.ink] != g) { continue }
+            if !l.cut { solid += 1 }
+            c.lumps.push(l)
+        }
+        if solid == 0 { continue }
+        let m = c.shaped(cell, if far { 0.34 } else { 0.20 })
+        if m.indices.len() == 0 { continue }
+        let w = std.f32.pow(area_of(m), 0.7) * (if tag[g] == HEAD { head } else if tag[g] == LEG_L || tag[g] == LEG_R { 0.85 } else { 1.0 })
+        sum += w
+        share.push(w)
+        parts.push(move c)
+        shells.push(move m)
+    }
+    for g in 0..parts.len() {
+        let want = std.f32.max(8.0, left * share[g] / sum).to_u32()
+        let full = area_of(shells[g])
+        let m = bloodshot.Mesh3D {}
+        for more in 0..4 {
+            let spec = bloodshot.DecimateSpec { target_tris: want, crease_deg: 65.0, preserve_border: false }
+            m = shells[g].decimated(spec)
+            let step = cell
+            // Holes stop simplification, so knead the piece on a coarser grid until it gives in.
+            for go in 0..3 {
+                if (m.indices.len() / 3).to_u32() <= want + want / 5u32 + 2u32 { break }
+                step *= 1.28
+                let again = parts[g].shaped(step, 0.42)
+                if again.indices.len() == 0 { break }
+                m = again.decimated(spec)
+            }
+            // Asked for too little, simplification throws whole pieces away. An arm is worth more than a budget.
+            if area_of(m) > full * 0.76 { break }
+            want += want / 3u32
+        }
+        k.glaze(parts[g], m, cell * 0.6)
+    }
+    k.clay.lumps.clear()
+    // Tells the forge that this level is finished and needs no shell of its own.
+    k.wet = false
+}
+
+/// At the lowest level nothing is simplified: each creature is laid down again by hand, one loft to a limb.
+/// Start with `if k.far() {`, which keeps every shape out of the clay, and leave through `far_done`.
+pub fn Kit.far(mut k: Kit) -> bool { if k.lod == 2u64 { k.wet = false }; k.lod == 2u64 }
+pub fn Kit.far_done(mut k: Kit) { k.clay.lumps.clear(); k.wet = false }
+@inline pub fn ahead() -> bloodshot.V3 { v(0.0, 0.0, 1.0) }
+
+/// Legs and arms of a `Body` in the same pose as `legs` and `arms`: about seventy triangles.
+pub fn Kit.far_legs(mut k: Kit, b: Body, fat: f32 = 1.0) {
+    let L = b.leg * fat
+    for i in 0..2 {
+        let s = side(i)
+        k.on(if i == 0 { LEG_L } else { LEG_R }, v(s * b.gap, b.hip, 0.0))
+        let knee = v(s * b.gap * 1.15, b.hip * 0.52, 0.05)
+        let x = s * b.gap * 1.15
+        k.ink(b.cloth, b.cloth_mat)
+        k.loft([v(s * b.gap, b.hip + 0.04, 0.0), knee], [L * 1.75, L * 1.25], 4, ahead())
+        k.ink(b.boot, b.boot_mat)
+        k.loft([knee, v(x, L * 1.2, -L * 0.1), v(x, L * 0.3, L * 2.3)], [L * 1.2, L * 1.0, L * 0.35], 3, ahead())
+    }
+    k.still()
+}
+pub fn Kit.far_arms(mut k: Kit, b: Body, fat: f32 = 1.0, only: f32 = 0.0) {
+    let r = b.arm_r * fat
+    for i in 0..2 {
+        let s = side(i)
+        if only != 0.0 && only != s { continue }
+        let e = b.elbow(s)
+        let h = b.hand(s)
+        k.arm(b, s)
+        k.ink(b.cloth, b.cloth_mat)
+        k.loft([b.top(s).add(v(-s * r * 0.6, r * 0.7, 0.0)), b.top(s).add(v(s * r * 0.5, -r * 0.4, 0.0)), e], [r * 0.8, r * 2.0, r * 1.3], 3, ahead())
+        k.ink(b.skin, b.skin_mat)
+        k.loft([e, h, h.add(h.sub(e).unit().mul(r * 2.2))], [r * 1.15, r * 1.2, 0.0], 3, ahead())
+    }
+    k.still()
+}
+pub fn Kit.far_torso(mut k: Kit, b: Body, fat: f32 = 1.0) {
+    let y = b.shoulder()
+    k.still()
+    k.ink(b.cloth, b.cloth_mat)
+    k.loft([v(0.0, b.hip - 0.06, 0.0), v(0.0, b.hip + b.tall * 0.30, b.lean * 0.25), v(0.0, b.hip + b.tall * 0.80, b.lean * 0.7), v(0.0, y + b.tall * 0.12, b.lean)], [b.waist * 1.15 * fat, b.waist * 1.05 * fat, b.chest * 1.20 * fat, b.chest * 0.42], 5, ahead(), b.flat)
+}
+/// A head that is mostly brow and jaw. Turn `c` and `r` as for `skull`.
+pub fn Kit.far_head(mut k: Kit, c: bloodshot.V3, r: f32, color: u32, mat: u32, jaw: f32 = 0.0) {
+    k.on(HEAD, v(c.x, c.y - r, c.z))
+    k.ink(color, mat)
+    k.loft([v(c.x, c.y - r * (0.92 + jaw), c.z + r * 0.42), v(c.x, c.y - r * 0.35, c.z + r * 0.22), v(c.x, c.y + r * 0.35, c.z), v(c.x, c.y + r * 0.86, c.z - r * 0.12), v(c.x, c.y + r * 1.05, c.z - r * 0.2)], [r * 0.40, r * 0.80, r * 1.08, r * 0.70, 0.0], 4, ahead(), 1.12)
+}
+
+/// A rib: a band round `c`, open at the front by `gap` radians.
+pub fn Kit.rib(mut k: Kit, c: bloodshot.V3, rx: f32, rz: f32, tall: f32, dip: f32, n: u64, gap: f32) {
+    let f = bloodshot.Mesh3D {}
+    for i in 0..n + 1 {
+        let a = gap + (6.28318 - gap * 2.0) * i.to_f32() / n.to_f32()
+        let s = std.f32.sin(a)
+        let o = std.f32.cos(a)
+        let y = c.y - dip * o
+        f.vertex(v(c.x + s * rx, y + tall * 0.5, c.z + o * rz), v(s, 0.35, o).unit(), 0.0, 0.0)
+        f.vertex(v(c.x + s * rx, y - tall * 0.5, c.z + o * rz), v(s, -0.15, o).unit(), 0.0, 0.0)
+    }
+    for i in 0..n { let a = i * 2; f.triangle(a, a + 1, a + 3); f.triangle(a, a + 3, a + 2) }
+    k.m.push_mesh(f, bloodshot.Transform3D {})
+    k.seal()
+}
+
+/// `skeleton` for the middle and low levels: the same pose in lofts and bands. `stump` leaves that arm at the elbow.
+pub fn Kit.bones(mut k: Kit, b: Body, color: u32, fat: f32 = 1.0, stump: f32 = 0.0) {
+    let y = b.shoulder()
+    let far = k.lod == 2u64
+    let n = k.by(4, 4, 3)
+    let puff = fat * (if far { 1.45 } else { 1.1 })
+    k.still()
+    if far {
+        // What you would see between the ribs is mostly dark.
+        k.ink(0x1c1511, SKIN)
+        k.loft([v(0.0, b.hip + b.tall * 0.34, b.lean * 0.3), v(0.0, b.hip + b.tall * 0.74, b.lean * 0.6), v(0.0, y, b.lean * 0.8)], [b.chest * 0.5, b.chest * 0.84, b.chest * 0.62], 4, ahead(), b.flat)
+    }
+    k.ink(color, BONE)
+    if far { k.loft([v(0.0, b.hip - 0.05, 0.0), v(0.0, b.hip + 0.06, -0.01), v(0.0, b.hip + b.tall * 0.45, -0.05)], [b.waist * 0.5, b.waist * 0.95, 0.03], 4, ahead(), 0.55); k.loft([v(0.0, y, b.lean * 0.8), v(0.0, y + 0.10, b.lean)], [0.05, 0.045], 3, ahead()) } else {
+        k.loft([v(0.0, b.hip - 0.02, -0.03), v(0.0, b.hip + b.tall * 0.4, -0.06), v(0.0, y + 0.09, b.lean * 0.85 - 0.05)], [0.055 * puff, 0.035 * puff, 0.035 * puff], n, ahead())
+        k.loft([v(0.0, b.hip - 0.06, 0.0), v(0.0, b.hip + 0.05, -0.01), v(0.0, b.hip + 0.10, -0.03)], [b.waist * 0.45, b.waist * 1.05, 0.02], 4, ahead(), 0.55)
+    }
+    let ribs = k.by(6, 5, 3)
+    for i in 0..ribs {
+        let t = i.to_f32() / (ribs - 1).to_f32()
+        let r = b.chest * (0.66 + 0.30 * std.f32.sin(0.6 + t * 1.7))
+        k.rib(v(0.0, std.f32.lerp(b.hip + b.tall * 0.42, y - 0.02, t), b.lean * (0.35 + 0.5 * t) + 0.012), r, r * b.flat, (if far { 0.075 } else { 0.036 }) * fat, r * 0.22, k.by(12, 8, 6), 0.25 + 0.35 * (1.0 - t))
+    }
+    for i in 0..2 {
+        let s = side(i)
+        if !far { k.loft([v(0.0, y, b.lean * 0.85 + b.chest * b.flat * 0.8), v(s * b.chest * 0.98, y + 0.035, b.lean * 0.8)], [0.02, 0.022], 3, ahead()) }
+        k.on(if i == 0 { LEG_L } else { LEG_R }, v(s * b.gap, b.hip, 0.0))
+        let x = s * b.gap * 1.15
+        let L = b.leg * puff
+        let knee = v(x, b.hip * 0.52, 0.05)
+        if far { k.loft([v(s * b.gap, b.hip, 0.0), knee, v(x, 0.075, 0.0), v(x, 0.02, 0.165)], [L * 0.95, L * 0.85, L * 0.72, 0.0], 3, ahead()) } else { k.loft([v(s * b.gap, b.hip, 0.0), v(s * b.gap * 1.08, b.hip * 0.72, 0.02), knee, v(x, b.hip * 0.3, 0.015), v(x, 0.075, 0.0), v(x, 0.02, 0.165)], [L * 0.95, L * 0.60, L * 0.98, L * 0.58, L * 0.62, L * 0.35], n, ahead()) }
+        k.arm(b, s)
+        let e = b.elbow(s)
+        let h = b.hand(s)
+        let r = b.arm_r * puff
+        if stump == s { k.loft([b.top(s), mixv(b.top(s), e, 0.5), e, mixv(e, h, 0.3)], [r * 0.95, r * 0.55, r * 0.85, 0.0], n, ahead()) } else if far { k.loft([b.top(s), e, h, h.add(h.sub(e).unit().mul(r * 1.8))], [r * 0.95, r * 0.8, r * 0.95, 0.0], 3, ahead()) } else { k.loft([b.top(s), mixv(b.top(s), e, 0.5), e, mixv(e, h, 0.8), h.add(h.sub(e).unit().mul(r)), h.add(h.sub(e).unit().mul(r * 2.4))], [r * 0.95, r * 0.55, r * 0.85, r * 0.45, r * 0.95, 0.0], n, ahead()) }
+    }
+    k.still()
+}
+
+/// A ring laid down dry: links, key bows, earrings, spectacle rims.
+pub fn Kit.link(mut k: Kit, c: bloodshot.V3, axis: bloodshot.V3, major: f32, minor: f32, n: u64 = 14, sides: u64 = 5) {
+    let up = axis.unit()
+    let z = (if std.f32.abs(up.x) > 0.9 { v(0.0, 0.0, 1.0) } else { v(1.0, 0.0, 0.0) }).cross(up).unit()
+    let x = up.cross(z)
+    let f = bloodshot.Mesh3D {}
+    for i in 0..n {
+        let a = i.to_f32() * 6.28318 / n.to_f32()
+        let o = x.mul(std.f32.cos(a)).add(z.mul(std.f32.sin(a)))
+        for j in 0..sides { let b = j.to_f32() * 6.28318 / sides.to_f32(); let q = o.mul(std.f32.cos(b)).add(up.mul(std.f32.sin(b))); f.vertex(c.add(o.mul(major)).add(q.mul(minor)), q, 0.0, 0.0) }
+    }
+    for i in 0..n { for j in 0..sides { let a = i * sides + j; let b = i * sides + (j + 1) % sides; let c2 = (i + 1) % n * sides + j; let d = (i + 1) % n * sides + (j + 1) % sides; f.triangle(a, b, d); f.triangle(a, d, c2) } }
+    k.m.push_mesh(f, bloodshot.Transform3D {})
+    k.seal()
+}
+
+/// Wings with something wrong at the edges: bones as lofts, one smooth skin between each pair, scalloped and
+/// torn. The last of the skin takes `hem`, glowing by `burn`. `lift` raises the wrists.
+pub fn Kit.sails(mut k: Kit, o: bloodshot.V3, span: f32, lift: f32, bone: u32, skin: u32, hem: u32, burn: f32, mat: u32, torn: f32 = 0.10, snap: f32 = 0.0) {
+    let edge = hex(hem)
+    let full = span
+    for i in 0..2 {
+        let s = side(i)
+        let span = if snap == s { full * 0.62 } else { full }
+        k.on(if i == 0 { WING_L } else { WING_R }, v(o.x + s * 0.08 * span, o.y, o.z))
+        let a = v(o.x + s * 0.06 * span, o.y, o.z)
+        let w = v(o.x + s * 0.44 * span, o.y + lift * span, o.z - 0.02 * span)
+        let tips = [v(o.x + s * 1.02 * span, o.y + (lift - 0.10) * span, o.z - 0.16 * span), v(o.x + s * 0.92 * span, o.y + (lift - 0.46) * span, o.z - 0.34 * span), v(o.x + s * 0.64 * span, o.y + (lift - 0.60) * span, o.z - 0.44 * span), v(o.x + s * 0.30 * span, o.y + (lift - 0.56) * span, o.z - 0.42 * span)]
+        let nu = k.by(6, 3, 2)
+        let nd = k.by(5, 2, 1)
+        for f in 0..4 {
+            let p = tips[f]
+            let q = if f < 3 { tips[f + 1] } else { v(o.x + s * 0.04 * span, o.y - 0.18 * span, o.z - 0.14 * span) }
+            let root = if f < 3 { w } else { mixv(w, a, 0.55) }
+            let m = bloodshot.Mesh3D {}
+            let at = k.m.positions.len()
+            // A skin bellies out behind its bones.
+            for d in 0..nd + 1 {
+                for u in 0..nu + 1 {
+                    let x = u.to_f32() / nu.to_f32()
+                    let y = d.to_f32() / nd.to_f32()
+                    let bite = 0.26 * std.f32.sin(x * 3.1416) + (if k.fine() && u > 0 && u < nu { torn * (chance(u + f * 11, 3.0) - 0.4) } else { 0.0 })
+                    let end = mixv(mixv(p, q, x), root, bite)
+                    let c = mixv(root, end, y)
+                    let sag = 0.085 * span * std.f32.sin(y * 3.1416 * 0.8) * std.f32.sin(x * 3.1416)
+                    let n = p.sub(root).cross(q.sub(root)).unit()
+                    let back = if n.z < 0.0 { n } else { n.mul(-1.0) }
+                    let tilt = p.sub(q).unit().mul(-std.f32.cos(x * 3.1416) * 0.35)
+                    m.vertex(c.add(back.mul(sag)), back.add(tilt).unit(), 0.0, 0.0)
+                }
+            }
+            for d in 0..nd { for u in 0..nu { let c = d * (nu + 1) + u; let r = c + nu + 1; if s > 0.0 { m.triangle(c, c + 1, r + 1); m.triangle(c, r + 1, r) } else { m.triangle(c, r + 1, c + 1); m.triangle(c, r, r + 1) } } }
+            k.ink(skin, mat)
+            k.m.push_mesh(m, bloodshot.Transform3D {})
+            k.seal()
+            for d in 0..nd + 1 {
+                let y = d.to_f32() / nd.to_f32()
+                let t = if k.lod == 2u64 { y * 0.16 } else { std.f32.pow(y, 7.0) }
+                let shade = 1.15 - 0.45 * y
+                for u in 0..nu + 1 {
+                    let c = (at + d * (nu + 1) + u) * 4
+                    k.col[c] = k.col[c] * shade * (1.0 - t) + edge.x * t
+                    k.col[c + 1] = k.col[c + 1] * shade * (1.0 - t) + edge.y * t
+                    k.col[c + 2] = k.col[c + 2] * shade * (1.0 - t) + edge.z * t
+                    k.col[c + 3] = burn * t
+                }
+            }
+        }
+        k.ink(bone, mat)
+        let g = k.by(6, 4, 3)
+        let e = mixv(a, w, 0.5).add(v(0.0, 0.05 * span, -0.03 * span))
+        if k.mid() { k.loft([a, mixv(a, e, 0.6), e, w], [0.050 * span, 0.060 * span, 0.036 * span, 0.030 * span], g) } else { k.loft([a, w], [0.055 * span, 0.035 * span], g) }
+        for f in 0..k.by(4, 4, 2) { let c = mixv(w, tips[f], 0.5).add(v(0.0, 0.035 * span, 0.0)); if k.mid() { k.loft([w, c, tips[f]], [0.022 * span, 0.016 * span, 0.0], k.by(5, 3, 3)) } else { k.loft([w, tips[f]], [0.026 * span, 0.0], 3) } }
+        if k.mid() { k.fang(w, w.add(v(s * 0.03 * span, 0.13 * span, 0.06 * span)), 0.024 * span, v(0.0, 0.0, 0.02 * span)) }
+    }
+    k.still()
+}
+
+/// Four legs for the lowest level, where `beast` puts them.
+pub fn Kit.far_paws(mut k: Kit, b: Beast) {
+    let B = b.bulk
+    let L = b.leg
+    for i in 0..4 {
+        let s = side(i)
+        let fore = i < 2
+        let z = if fore { b.len * 0.36 } else { -b.len * 0.38 }
+        let y = if fore { b.tall + b.rise * 0.6 } else { b.tall }
+        k.on(if i == 0 || i == 3 { LEG_L } else { LEG_R }, v(s * B * 0.7, y, z))
+        k.ink(b.fur, HIDE)
+        let kn = v(s * B * 0.78, y * 0.50, if fore { z - L * 0.4 } else { z + L * 0.9 })
+        k.loft([v(s * B * 0.55, y + B * 0.2, z), kn], [B * 0.55, L * 1.3], 4, ahead())
+        k.ink(b.dark, HIDE)
+        k.loft([kn, v(s * B * 0.80, L * 1.0, if fore { z } else { z - L * 0.8 }), v(s * B * 0.80, L * 0.2, z + L * 2.4)], [L * 1.3, L * 0.95, 0.0], 3, ahead())
+    }
+    k.still()
+}
+
+/// Give everything pressed or laid so far that moves as `from` another way of moving, or another surface.
+pub fn Kit.retag(mut k: Kit, from: f32, to: f32, pivot: bloodshot.V3) {
+    for i in 0..k.clay.inks.len() { if k.clay.inks[i].part == from { k.clay.inks[i].part = to; k.clay.inks[i].pivot = pivot } }
+    for i in 0..k.rig.len() / 4 { if k.rig[i * 4] == from { k.rig[i * 4] = to; k.rig[i * 4 + 1] = pivot.x; k.rig[i * 4 + 2] = pivot.y; k.rig[i * 4 + 3] = pivot.z } }
+}
+pub fn Kit.retan(mut k: Kit, from: u32, to: u32) {
+    for i in 0..k.clay.inks.len() { if k.clay.inks[i].mat == from { k.clay.inks[i].mat = to } }
+    for i in 0..k.mats.len() { if k.mats[i] == from { k.mats[i] = to } }
+}
+
+/// Blend the vertices laid since `from` towards a colour and a glow as they run from `a` to `b`.
+pub fn Kit.flush(mut k: Kit, from: u64, a: bloodshot.V3, b: bloodshot.V3, color: u32, glow: f32, power: f32 = 1.0) {
+    let run = b.sub(a)
+    let c = hex(color)
+    let l = run.dot(run) + 0.000001
+    for i in from..k.m.positions.len() {
+        let t = std.f32.pow(std.f32.clamp(k.m.positions[i].sub(a).dot(run) / l, 0.0, 1.0), power)
+        k.col[i * 4] = k.col[i * 4] * (1.0 - t) + c.x * t
+        k.col[i * 4 + 1] = k.col[i * 4 + 1] * (1.0 - t) + c.y * t
+        k.col[i * 4 + 2] = k.col[i * 4 + 2] * (1.0 - t) + c.z * t
+        k.col[i * 4 + 3] = k.col[i * 4 + 3] * (1.0 - t) + glow * t
+    }
+}
+/// A box with square edges, twelve triangles at every distance: planks, plates, print.
+pub fn Kit.board(mut k: Kit, c: bloodshot.V3, w: f32, h: f32, d: f32, rx: f32 = 0.0, ry: f32 = 0.0, rz: f32 = 0.0) {
+    k.m.push_box_xform(v(w, h, d), rot(c, rx, ry, rz), 1.0)
+    k.seal()
+}
+/// Verdigris, rust, frost: patches of another colour over whatever was laid since `from`.
+pub fn Kit.patina(mut k: Kit, from: u64, color: u32, much: f32, pitch: f32, salt: f32) {
+    let c = hex(color)
+    for i in from..k.m.positions.len() {
+        if k.col[i * 4 + 3] > 0.0 { continue }
+        let p = k.m.positions[i]
+        let w = 0.5 + 0.25 * (std.f32.sin(p.x * pitch + salt) * std.f32.cos(p.y * pitch * 1.3 - salt) + std.f32.sin(p.z * pitch * 1.1 + p.y * pitch * 0.6 + salt * 2.0))
+        let t = std.f32.clamp((w - (1.0 - much)) * 3.5, 0.0, 0.85)
+        k.col[i * 4] = k.col[i * 4] * (1.0 - t) + c.x * t
+        k.col[i * 4 + 1] = k.col[i * 4 + 1] * (1.0 - t) + c.y * t
+        k.col[i * 4 + 2] = k.col[i * 4 + 2] * (1.0 - t) + c.z * t
+    }
+}
+
+/// How far along `out` from `from` the skin is, counting only clay that moves as the kit moves now: fur
+/// rooted in the body must not catch on an arm that happens to be in the way. Without clay, `guess`.
+pub fn Kit.skin_at(k: Kit, from: bloodshot.V3, out: bloodshot.V3, guess: f32) -> f32 {
+    let t = guess * 2.0
+    for i in 0..48 {
+        let p = from.add(out.mul(t))
+        let d: f32 = 1000.0
+        for l in k.clay.lumps {
+            if l.cut { d = std.f32.max(d, -l.at(p)); continue }
+            if k.clay.inks[l.ink].part != k.part { continue }
+            if p.sub(l.mid).length() - l.reach < d { d = std.f32.min(d, l.at(p)) }
+        }
+        if d > 900.0 { return guess }
+        if d < 0.003 { return t }
+        t -= std.f32.max(d * 0.7, 0.003)
+        if t < 0.0 { return guess }
+    }
+    t
+}
+/// A lock of fur rooted in the skin: out of the body along `out`, then over the way `comb` goes.
+pub fn Kit.shag(mut k: Kit, from: bloodshot.V3, out: bloodshot.V3, guess: f32, long: f32, comb: bloodshot.V3, wide: f32, stand: f32 = 0.55) {
+    let o = out.unit()
+    let p = from.add(o.mul(k.skin_at(from, o, guess) - wide * 0.35))
+    k.tress(p, o.mul(long * stand).add(comb.mul(long * 0.55)), comb.mul(long * 0.45).sub(o.mul(long * stand * 0.35)), wide)
+}
+/// A barnacle: a chalk cone with a hole in it.
+pub fn Kit.barnacle(mut k: Kit, p: bloodshot.V3, out: bloodshot.V3, r: f32, shell: u32) {
+    let o = out.unit()
+    let n = k.by(6, 5, 4)
+    k.ink(shell, BONE)
+    k.loft([p.sub(o.mul(r * 0.4)), p.add(o.mul(r * 0.85))], [r, r * 0.55], n, ahead())
+    k.ink(0x0c0b0a, BONE)
+    k.loft([p.add(o.mul(r * 0.85)), p.add(o.mul(r * 0.35))], [r * 0.52, 0.0], n, ahead())
+}
+/// Egg, pearl, berry: a small closed bead stretched along `up`.
+pub fn Kit.stud(mut k: Kit, p: bloodshot.V3, up: bloodshot.V3, r: f32, long: f32, sides: u64 = 6) {
+    let u = up.unit().mul(long)
+    // Under six sides it is a stud or a spark, and five points round it would never be seen.
+    if k.lod == 0u64 && sides > 5 { k.loft([p.sub(u), p.sub(u.mul(0.62)), p.add(u.mul(0.05)), p.add(u.mul(0.70)), p.add(u)], [0.0, r * 0.78, r, r * 0.68, 0.0], sides, ahead()) } else { k.loft([p.sub(u), p, p.add(u)], [0.0, r, 0.0], if k.lod == 0u64 { sides } else { std.num.min(sides, 4u64) }, ahead()) }
+}
+
+/// At full detail a small head on a big body loses its face when the whole shell is simplified at once.
+/// This fires all that moves with the head by itself, with `tris` triangles of its own. Call before `crowd`.
+pub fn Kit.portrait(mut k: Kit, tris: u32, cell: f32) {
+    if k.lod != 0u64 { return }
+    let c = Clay { lumps: [], inks: k.clay.inks.clone(), seed: 0u32 }
+    let rest: Vec<Lump> = []
+    for l in k.clay.lumps {
+        let own = k.clay.inks[l.ink].part == HEAD
+        if l.cut || own { c.lumps.push(l) }
+        if l.cut || !own { rest.push(l) }
+    }
+    let m = c.shaped(cell, 0.0)
+    if m.indices.len() == 0 { return }
+    let mid = m.decimated(bloodshot.DecimateSpec { target_tris: tris * 5u32, crease_deg: 65.0, preserve_border: false })
+    let own = c.owners(mid)
+    k.glaze(c, mid.decimated(bloodshot.DecimateSpec { target_tris: tris, crease_deg: 65.0, preserve_border: false }, own), cell)
+    k.clay.lumps = move rest
+}
