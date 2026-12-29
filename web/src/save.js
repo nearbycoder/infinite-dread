@@ -1,6 +1,6 @@
 // One JSON document in localStorage. Exported as text so it can travel between browsers.
 const KEY = 'infinite-dread/1'
-const BLANK = { v: 1, embers: 0, earned: 0, refuge: 0, heroes: [0, 1, 2], hero: 0, fusions: [], foes: {}, bosses: {}, regions: [0], best: {}, runs: 0, kills: 0, time: 0, deaths: 0, feats: [], settings: { quality: 'auto', master: .8, music: .55, sfx: .7, sens: 1, invert: false, shake: 1, numbers: true, contrast: false, binds: {} } }
+const BLANK = { v: 1, embers: 0, earned: 0, refuge: 0, heroes: [0, 1, 2], hero: 0, fusions: [], foes: {}, bosses: {}, regions: [0], best: {}, runs: 0, kills: 0, time: 0, deaths: 0, feats: [], settings: { quality: 'auto', master: .8, music: .55, sfx: .7, sens: 1, invert: false, shake: 1, numbers: true, contrast: false, text: 1, still: null, safe: false, binds: {} } }
 const merge = (s) => ({ ...structuredClone(BLANK), ...s, settings: { ...BLANK.settings, ...s?.settings } })
 // A pasted save is a stranger's text: keep known fields, numbers as numbers, key names as key names.
 const nums = (a) => (Array.isArray(a) ? a.filter(Number.isFinite) : [])
