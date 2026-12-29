@@ -135,13 +135,13 @@ priv fn heroes(only: Vec<str>) -> Forge fails { bloodshot.Error } {
 
 priv fn props(only: Vec<str>) -> Forge fails { bloodshot.Error } {
     let f = Forge.new(only)
-    f.make("oak", oak)?
-    f.make("autumn", autumn)?
+    f.make("oak", oak, 0.45)?
+    f.make("autumn", autumn, 0.45)?
     f.make("deadtree", deadtree)?
-    f.make("elderwood", elderwood)?
-    f.make("pine", pine)?
-    f.make("shroom", shroom)?
-    f.make("bush", bush)?
+    f.make("elderwood", elderwood, 0.5)?
+    f.make("pine", pine, 0.5)?
+    f.make("shroom", shroom, 0.5)?
+    f.make("bush", bush, 0.45)?
     f.make("boulder", boulder)?
     f.make("spire", spire)?
     f.make("basalt", basalt)?
