@@ -41,9 +41,11 @@ fn animate(p0: vec3f, rig: vec4f, ph: f32, go: f32, at: vec3f) -> Pose {
 }
 fn place(i: In) -> Pose {
   var m = animate(i.pos, i.rig, i.b.y, i.c.w, i.a.xyz);
-  m.p = rx(m.p, i.c.z); m.x = rx(m.x, i.c.z); m.y = rx(m.y, i.c.z);
+  // Squash (rise 0..1) and stretch (rise 2..3) come first, then the lean: pitch, with roll packed in tens above it.
+  let sq = clamp(i.b.w, 0.0, 1.0) * step(i.b.w, 1.5); let st = clamp(i.b.w - 2.0, 0.0, 1.0); m.p *= vec3f(1.0 + 0.30 * sq - 0.12 * st, 1.0 - 0.52 * sq - 0.05 * st, (1.0 + 0.30 * sq) * (1.0 + 0.45 * st));
+  let roll = round(i.c.z * 0.1); let tip = i.c.z - roll * 10.0; m.p = rx(rz(m.p, roll * 0.01), tip); m.x = rx(rz(m.x, roll * 0.01), tip); m.y = rx(rz(m.y, roll * 0.01), tip);
   // Clawing out of the ground: rise counts up to zero.
-  let up = i.b.w * 2.1 + select(0.0, sin(F.eye.w * 38.0 + i.a.x) * 0.05, i.b.w < 0.0);
+  let up = min(i.b.w, 0.0) * 2.1 + select(0.0, sin(F.eye.w * 38.0 + i.a.x) * 0.05, i.b.w < 0.0);
   m.p = ry(m.p, i.a.w) * i.b.x + i.a.xyz + vec3f(0.0, up, 0.0);
   m.x = ry(m.x, i.a.w); m.y = ry(m.y, i.a.w);
   return m;
@@ -88,12 +90,25 @@ fn fine(q: vec3f, n: vec3f, dx: vec3f, dy: vec3f, layer: i32) -> Fine {
     if (sw < 0.52 + 0.2 * IG) { discard; }
     return vec4f(fogged(tint * tint * (0.2 + smoothstep(0.58, 0.85, sw) * 1.2) + F.amb.rgb * 0.15, v.p), 1.0);
   }
+  if (k > 0.95 && v.fx.x > 7.5 && v.fx.x < 8.5) { // thrown at you: a black heart in a burning shell, like nothing you own
+    let beat = 0.85 + 0.15 * sin(F.eye.w * 24.0); return vec4f(vec3f(0.03, 0.0, 0.004) + tint * (0.25 + pow(rim, 1.3) * 6.0) * beat + vec3f(1.6, 0.9, 0.6) * pow(rim, 4.0) * 1.6, 1.0);
+  }
+  // Your own magic never stands between you and the fight.
+  if (k > 0.95 && v.fx.x < 7.5 && F.sunCol.w < 1.5 && smoothstep(5.0, 12.5, distance(v.p, F.eye.xyz)) < IG + 0.02) { discard; }
+  if (k > 0.985 && k < 0.995) { // a blade of nothing: a bright leading edge, and behind it streaks thinning into the dark
+    let a = atan2(v.rest.x, v.rest.z + 0.6); let inner = 1.0 - 0.45 * cos(a * 1.2); let e = clamp((length(vec2f(v.rest.x, v.rest.z + 0.6)) - inner) / max(1.0 - inner, 0.02), 0.0, 1.0);
+    let s = vnoise(vec2f(a * 3.0 + F.eye.w * 5.0, e * 9.0 - F.eye.w * 7.0)); if (e + s * 0.7 < 0.34 + 0.5 * IG) { discard; }
+    let dim = mix(0.5, 1.0, F.tint[0].w); return vec4f(fogged((tint * tint * (0.10 + 1.3 * e * e * smoothstep(0.3, 0.75, s)) + tint * smoothstep(0.62, 1.0, e) * 1.5 + vec3f(1.0, 0.9, 1.2) * smoothstep(0.86, 1.0, e) * 1.6) * dim, v.p), 1.0);
+  }
   if (k > 0.95) { // pure magic: a dark, saturated body with bright veins running through it
     let q = v.p * 2.1; let t = F.eye.w; let a = vnoise(q.xy + vec2f(t * 1.7, -t * 2.3)) + vnoise(q.zy + vec2f(-t * 1.3, -t * 2.9)); let b = vnoise(q.xz * 2.7 - t * 2.0) + vnoise(q.yx * 2.9 + t * 1.4);
-    let vein = 1.0 - abs(a * 0.65 + b * 0.35 - 1.0) * 2.6; let hot = clamp(vein, 0.0, 1.0); let calm = 1.15 / (0.75 + dot(tint, vec3f(0.2, 0.7, 0.1)) * 1.1); let body = pow(tint, vec3f(1.5));
+    let vein = 1.0 - abs(a * 0.65 + b * 0.35 - 1.0) * 2.6; let hot = clamp(vein, 0.0, 1.0); let calm = 1.15 / (0.75 + dot(tint, vec3f(0.2, 0.7, 0.1)) * 1.1) * select(1.0, mix(0.55, 1.0, F.tint[0].w), v.fx.x < 7.5) * select(1.0, 0.72, v.fx.x > 2.5 && v.fx.x < 3.5); let body = pow(tint, vec3f(1.5));
     let glint = pow(max(dot(reflect(-view, n), F.sun.xyz), 0.0), 40.0) + 0.25 * pow(rim, 3.0);
     return vec4f(calm * calm * (body * (0.55 + rim * rim * 2.4) + tint * hot * 1.7 + (tint * 0.7 + vec3f(0.3)) * pow(hot, 6.0) * 1.3 + tint * dot(v.col.rgb, vec3f(0.3)) * 0.5) + F.sunCol.rgb * glint * 0.5, 1.0);
   }
+  // A negative flash is how far a body has come apart: holes with a glowing lip, and soot in between.
+  let gone = max(-v.fx.z, 0.0); var lip = 0.0;
+  if (gone > 0.0) { let h = vnoise(v.rest.xy * 5.0 + v.rest.z * 3.0 + v.fx.w) * 0.6 + vnoise(v.rest.zy * 12.0 + v.rest.x * 7.0) * 0.4 - gone * 1.1 + 0.06; if (h < 0.0) { discard; } lip = smoothstep(0.13, 0.0, h); }
   let M = MAT[v.mat]; let far = distance(v.p, F.eye.xyz); var S = surf(v.p, n, v.col.rgb); S.metal = M.x; S.sss = M.y;
   let near = 1.0 - smoothstep(34.0, 70.0, far);
   if (near > 0.0 && F.opt.x > 0.5) {
@@ -105,7 +120,13 @@ fn fine(q: vec3f, n: vec3f, dx: vec3f, dy: vec3f, layer: i32) -> Fine {
   let grime = vnoise(v.rest.xz * 2.1 + v.rest.y * 1.7 + v.fx.w); S.alb *= 0.86 + 0.26 * grime; S.rough = clamp(S.rough + (grime - 0.5) * 0.18, 0.05, 1.0);
   S.alb = mix(S.alb, tint * (0.25 + dot(S.alb, vec3f(0.5))), k * 0.75);
   if (k > 0.7 && v.fx.x > 0.5 && v.fx.x < 1.5) { S.rough = 0.16; S.sss = 0.7; } // frozen solid
-  S.emis = v.col.rgb * v.col.a * 5.5 + tint * k * (0.16 + rim * rim * 1.5) + vec3f(1.5, 1.35, 1.2) * v.fx.z * v.fx.z * 0.75;
+  // White light belongs to whoever carries it and takes their colour.
+  let own = select(vec3f(1.0), tint * 0.5, k > 0.0 && min(v.col.r, min(v.col.g, v.col.b)) > 0.9);
+  S.emis = v.col.rgb * v.col.a * 5.5 * own + tint * k * (0.16 + rim * rim * 1.5) + tint * lip * select(5.0, 1.1, v.fx.x > 9.5 && v.fx.x < 10.5);
+  S.alb *= 1.0 - 0.75 * gone;
+  // Struck: white-hot for a few frames. Above one it is the hero who was struck, and that is red.
+  if (v.fx.z > 1.0) { let z = v.fx.z - 1.0; S.emis += vec3f(2.4, 0.10, 0.06) * z * (0.35 + rim); S.alb = mix(S.alb, vec3f(0.6, 0.05, 0.04), z * 0.6); }
+  else if (v.fx.z > 0.0) { let z = v.fx.z * v.fx.z * F.tint[0].w; S.alb = mix(S.alb, vec3f(1.0), z * 0.75); S.emis += vec3f(1.0, 0.92, 0.8) * z * (0.3 + rim); }
   if (v.mat == 14u) { S.sss = 0.0; }
   return vec4f(fogged(lightUp(S), v.p), 1.0);
 }

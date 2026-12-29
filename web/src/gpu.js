@@ -1,4 +1,5 @@
 // Every pass of a frame. The simulation hands over sorted instance bins; nothing here loops over foes.
+import { fill } from './fx.js'
 import { mul, perspective, ortho, look, invert, planes, norm, clamp } from './math.js'
 export const TINTS = [[1.0, 0.20, 0.025], [0.30, 0.72, 1.0], [0.55, 0.62, 1.0], [0.56, 0.18, 1.0], [0.38, 0.95, 0.16], [1.0, 0.82, 0.42], [1.0, 0.60, 0.22], [0.22, 0.95, 0.80], [1.0, 0.07, 0.05], [1.0, 0.68, 0.14], [1.0, 0.96, 0.90], [0.35, 1.0, 0.45], [0.30, 0.95, 0.62], [0.42, 0.38, 0.35]]
 const HDR = 'rgba16float', U = GPUBufferUsage, T = GPUTextureUsage, PARTS = 49152, SPLAT = 72, FAR = 2600
@@ -124,18 +125,7 @@ export class Renderer {
   uploadFar(sim) { [this.h1, this.a1, this.s1].forEach((texture, i) => this.dev.queue.writeTexture({ texture }, sim.u32(sim.far[i]), { bytesPerRow: 2048 }, [512, 512])) }
   /** Turn burst records from the simulation into particles. */
   spawn(b, clock, share = this.q.share) {
-    const P = this.partCpu, start = this.partAt; let n = 0
-    for (let i = 0; i < b.length; i += 12) {
-      const c = Math.min(400, Math.max(1, Math.round(b[i + 3] * share))), kind = b[i + 4], sp = b[i + 6], up = b[i + 9]
-      for (let k = 0; k < c; k++) {
-        const o = this.partAt * 12, a = Math.random() * 6.283, y = Math.random() * 1.6 - 0.6, r = Math.sqrt(Math.max(0, 1 - y * y)), v = sp * (0.25 + 0.75 * Math.random())
-        P[o] = b[i] + Math.cos(a) * r * 0.2; P[o + 1] = b[i + 1]; P[o + 2] = b[i + 2] + Math.sin(a) * r * 0.2; P[o + 3] = clock
-        P[o + 4] = Math.cos(a) * r * v; P[o + 5] = y * v * 0.7 + up * (0.5 + Math.random()); P[o + 6] = Math.sin(a) * r * v; P[o + 7] = b[i + 8] * (0.6 + 0.8 * Math.random())
-        P[o + 8] = b[i + 7] * (0.6 + 0.8 * Math.random()); P[o + 9] = kind; P[o + 10] = b[i + 5]; P[o + 11] = Math.random()
-        if (++this.partAt === PARTS) this.partAt = 0; n++
-      }
-    }
-    if (!n) return
+    const P = this.partCpu, start = this.partAt, n = fill(P, start, PARTS, b, clock, share); if (!n) return; this.partAt = (start + n) % PARTS
     const q = this.dev.queue
     if (n >= PARTS) q.writeBuffer(this.part, 0, P); else if (start + n <= PARTS) q.writeBuffer(this.part, start * 48, P, start * 12, n * 12); else { q.writeBuffer(this.part, start * 48, P, start * 12, (PARTS - start) * 12); q.writeBuffer(this.part, 0, P, 0, this.partAt * 12) }
   }
@@ -161,7 +151,7 @@ export class Renderer {
     F.set([...view.eye, clock], 48); F.set([...player, env.dread], 52); F.set([...sd, env.night], 56); F.set([...env.sunCol, env.solid ? 2 : 1], 60); F.set([...env.top, 1], 64); F.set([...env.low, 1], 68); F.set([...env.fog, env.fogD], 72); F.set([...env.amb, env.eclipse], 76)
     F.set([...cam.x, asp], 80); F.set([...cam.y, env.hurt], 84); F.set([SPLAT, env.exposure, this.q.grass ? 1 : 0, env.wind], 88); F.set([this.w, this.h, 1 / this.w, 1 / this.h], 92); F.set([...env.sea, this.q.grass || 1], 96)
     const mirror = this.q.mirror && view.eye[1] > 0.3 && this.waterSeen(sim, pl, player, clock)
-    F.set([this.q.detail, this.q.taps, mirror ? 1 : 0, 0], 156); q.writeBuffer(this.ub, 0, F)
+    F[103] = (sim.calm ?? 1) * (1 - .3 * env.night); F.set([this.q.detail, this.q.taps, mirror ? 1 : 0, 0], 156); q.writeBuffer(this.ub, 0, F)
     if (mirror) { // the same world through a lens under the water
       const M = this.F2; M.set(F); for (let c = 0; c < 4; c++) M[4 + c] = -F[4 + c]; for (let c = 0; c < 4; c++) M[16 + c * 4 + 1] = -F[16 + c * 4 + 1]; M[49] = -F[49]; M[159] = 1; q.writeBuffer(this.vub, 0, M)
     }
@@ -202,7 +192,7 @@ export class Renderer {
       const p = e.beginRenderPass({ colorAttachments: [{ view: this.full.createView(), loadOp: 'load', storeOp: 'store' }], depthStencilAttachment: { view: this.dep1.createView(), depthReadOnly: true }, ...ts(12, 13) })
       p.setBindGroup(0, this.b0); p.setBindGroup(1, this.b1); p.setBindGroup(2, this.gDeep)
       p.setPipeline(this.P.water); p.draw(6)
-      if (dec.length) { p.setPipeline(this.P.decal); p.setVertexBuffer(0, this.dec); p.draw(28 * 28 * 6, dec.length / 8) }
+      if (dec.length) { p.setPipeline(this.P.decal); p.setVertexBuffer(0, this.dec); p.draw(36, dec.length / 8) }
       p.setPipeline(this.P.part); p.setVertexBuffer(0, this.part); p.draw(6, PARTS)
       if (an) { p.setPipeline(this.P.arc); p.setVertexBuffer(0, this.arcB); p.draw(84, an) }
       p.end()
