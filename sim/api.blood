@@ -89,7 +89,7 @@ pub fn World.advance(mut w: World, dt: f32) {
     w.tick += 1
     w.hits = 0u32
     w.sub_budget = 90i32
-    w.fx_budget = 130i32
+    w.fx_budget = FX_STEP
     w.lights.clear()
     w.shake *= std.f32.max(0.0, 1.0 - 5.0 * w.dt)
     w.kill_rate *= std.f32.max(0.0, 1.0 - w.dt)
@@ -110,8 +110,11 @@ pub fn World.advance(mut w: World, dt: f32) {
     w.drive_bosses()
     w.sweep()
     w.drive_gems()
+    w.drive_corpses()
+    w.settle_glare()
     if w.offers.len() == 0 { w.visit() }
-    if w.offers.len() == 0 && w.pending > 0u32 && w.p.alive { w.pending -= 1u32; w.roll_offers(0u8, 0u8); w.sound(1) }
+    w.glory = std.f32.max(0.0, w.glory - w.dt)
+    if w.offers.len() == 0 && w.pending > 0u32 && w.p.alive && w.glory <= 0.0 { w.pending -= 1u32; w.roll_offers(0u8, 0u8); w.sound(1) }
 }
 
 /// `view`: six planes, eye, quality, shadow reach, player x/z copy, crowd share. Returns instances.
@@ -165,7 +168,7 @@ pub fn drain(h: u64, what: u32, mut out: [f32]) -> u32 {
 @export("dr_sfx")
 pub fn sfx(h: u64, mut out: [u32]) {
     let .Some(g) = std.hot.try_box_take<Game>(h) else { return }
-    for i in 0..std.num.min(24, out.len()) { out[i] = g.w.sfx[i]; g.w.sfx[i] = 0u32 }
+    for i in 0..std.num.min(SOUNDS, out.len()) { out[i] = g.w.sfx[i]; g.w.sfx[i] = 0u32 }
     let _ = std.hot.try_box_put<Game>(h, move g)
 }
 
@@ -224,6 +227,15 @@ pub fn hud(h: u64, mut o: [f32]) {
     for i in 0..STATS { o[122 + i] = w.stats[i] }
     for i in 0..BOONS { o[144 + i] = if w.boons[i] { 1.0 } else { 0.0 } }
     for i in 0..REGIONS { o[162 + i] = if w.visited[i] { 1.0 } else { 0.0 }; o[172 + i] = w.here.w[i] }
+    // For the camera and the clock: read once, then spent.
+    let feel: [f32; 8] = [w.kick_x, w.kick_z, w.jolt, w.punch, w.calm, w.glory, w.streak, 0.0]
+    for i in 0..8 { o[182 + i] = feel[i] }
+    w.kick_x = 0.0
+    w.kick_z = 0.0
+    w.jolt = 0.0
+    w.punch = 0.0
+    // Whoever is climbing out of the ground right now: how far along, and where.
+    for b in w.bosses { if b.rise > 0.0 { o[189] = b.rise; o[190] = b.x; o[191] = b.z } }
     let _ = std.hot.try_box_put<Game>(h, Game { w: move w, c: move g.c })
 }
 
@@ -302,10 +314,10 @@ pub fn World.obey(mut w: World, verb: u32, i: u64, v: f32) -> bool {
             w.foes.n = 0
             w.bosses.clear()
         }
-        5u32 => { let s = w.slot_of(i.to_u8()); if s != NOBODY { w.slots[s].lvl += v.to_u32() } else if w.slots.len() < SLOTS { w.slots.push(Slot { ab: i.to_u8(), lvl: v.to_u32(), cd: 0.2, ang: 0.0, tick: 0.0, dealt: 0.0, kills: 0u32, born: w.time }) } else { return false } }
+        5u32 => { let s = w.slot_of(i.to_u8()); if v < 0.0 { if s == NOBODY { return false }; evict(mut w.slots, s); return true }; if s != NOBODY { w.slots[s].lvl += v.to_u32() } else if w.slots.len() < SLOTS { w.slots.push(Slot { ab: i.to_u8(), lvl: v.to_u32(), cd: 0.2, ang: 0.0, tick: 0.0, dealt: 0.0, kills: 0u32, born: w.time }) } else { return false } }
         6u32 => { w.boons[i] = v > 0.0 }
         7u32 => { w.stats[i] += v }
-        8u32 => { let a = w.span(0.0, 6.28); w.summon_boss(i.to_u8(), w.p.x + std.f32.cos(a) * 60.0, w.p.z + std.f32.sin(a) * 60.0, true) }
+        8u32 => { let a = w.span(0.0, 6.28); w.summon_boss(i.to_u8(), w.p.x + std.f32.cos(a) * 46.0, w.p.z + std.f32.sin(a) * 46.0, true) }
         9u32 => { w.start_event(i.to_u8()) }
         10u32 => { w.time = v * 60.0 }
         11u32 => { w.known[i] = true }

@@ -61,7 +61,18 @@ pub fn Canvas.paint(mut c: Canvas, w: World) {
     // Player.
     if w.p.alive {
         let v = hyp(w.p.vx, w.p.vz)
-        c.add(34 + w.hero.to_u64(), 2.2, true, [w.p.x, w.p.y, w.p.z, w.p.yaw, 1.0, if v > 0.4 { w.p.gait * 1.35 } else { 0.0 }, w.p.hurt, if w.p.dash_t > 0.0 { 0.0 } else { 0.0 }, 10.0, if w.p.dash_t > 0.0 { 0.7 } else { 0.0 }, if w.p.air { -0.18 } else { v * 0.012 }, std.f32.min(1.0, v / 6.0)])
+        // Stretched by a dash or a leap, squashed by a landing (see `place` in web/shaders/mesh.wgsl).
+        let bend = if w.p.dash_t > 0.0 { 2.0 + std.f32.min(1.0, w.p.dash_t / DASH_TIME * 1.6) } else if w.p.air { 2.0 + std.f32.min(0.45, std.f32.abs(w.p.vy) * 0.022) } else { w.p.land * 0.55 }
+        let stride = if w.p.air || w.p.dash_t > 0.0 { 1.0 } else { std.f32.min(1.0, v / 5.0) }
+        let step = if w.p.air || w.p.dash_t > 0.0 { std.f32.floor(w.p.gait / 3.14159) * 3.14159 + 1.1 } else { w.p.gait }
+        c.add(34 + w.hero.to_u64(), 2.2, true, [w.p.x, w.p.y, w.p.z, w.p.yaw, 1.0, step, if w.p.hurt > 0.05 { 1.0 + w.p.hurt * w.p.hurt } else { 0.0 }, bend, 10.0, 0.0, w.p.tip + 10.0 * std.f32.round(w.p.lean * 100.0), stride])
+        // Where a dash was: thin copies burning away.
+        for g in 0..GHOSTS {
+            let at = g * 6
+            let k = w.ghosts[at + 5]
+            if k <= 0.02 || k > 0.93 { continue }
+            c.add(34 + w.hero.to_u64(), 2.2, false, [w.ghosts[at], w.ghosts[at + 1], w.ghosts[at + 2], w.ghosts[at + 3], 0.98, w.ghosts[at + 4], -0.18 - (1.0 - k) * 0.8, 2.6, if w.hero == 0u8 { 10.0 } else { 5.0 }, 0.85 * k, 0.5, 1.0])
+        }
     }
     // The near horde.
     for i in 0..w.foes.n {
@@ -72,15 +83,18 @@ pub fn Canvas.paint(mut c: Canvas, w: World) {
         let tint: f32 = 10.0
         let amt: f32 = 0.0
         let go = std.f32.min(1.0, hyp(w.foes.vx[i], w.foes.vz[i]) / (q.speed * 0.6))
-        let phase = w.foes.seed[i] * 40.0 + t * q.gait
-        if w.foes.frozen[i] > 0.0 { tint = 1.0; amt = 0.8; phase = w.foes.seed[i] * 40.0 } else if w.foes.burn[i] > 0.5 { tint = 0.0; amt = 0.4 } else if w.foes.toxin[i] > 0.5 { tint = 4.0; amt = 0.35 } else if rank == 1u8 { tint = 9.0; amt = 0.34 } else if rank == 2u8 { tint = 3.0; amt = 0.45 } else if w.foes.chill[i] > 0.15 { tint = 1.0; amt = 0.3 } else if w.foes.shock[i] > 0.3 { tint = 2.0; amt = 0.25 }
-        c.add(k, q.tall * s, true, [w.foes.x[i], w.foes.y[i], w.foes.z[i], w.foes.yaw[i], s, phase, w.foes.flash[i], w.foes.rise[i], tint, amt, 0.0, go])
+        if w.foes.frozen[i] > 0.0 { tint = 1.0; amt = 0.8 } else if w.foes.burn[i] > 0.5 { tint = 0.0; amt = 0.4 } else if w.foes.toxin[i] > 0.5 { tint = 4.0; amt = 0.35 } else if rank == 1u8 { tint = 9.0; amt = 0.34 } else if rank == 2u8 { tint = 3.0; amt = 0.45 } else if w.foes.chill[i] > 0.15 { tint = 1.0; amt = 0.3 } else if w.foes.shock[i] > 0.3 { tint = 2.0; amt = 0.25 }
+        c.add(k, q.tall * s, true, [w.foes.x[i], w.foes.y[i], w.foes.z[i], w.foes.yaw[i], s, w.foes.walk[i], w.foes.flash[i], if w.foes.rise[i] < 0.0 { w.foes.rise[i] } else { w.foes.flash[i] * w.foes.flash[i] * 0.42 }, tint, amt, 0.0, go])
+    }
+    for q in w.corpses {
+        let v = corpse_pose(q)
+        c.add(q.mesh.to_u64(), CREATURE[q.mesh.to_u64()].tall * q.size, v[6] > -0.5, v)
     }
     // Colossi.
     for b in w.bosses {
         let q = CREATURE[b.kind.to_u64()]
         let pace = if b.awake { 1.0 } else { 0.15 }
-        c.add(b.kind.to_u64(), q.tall, true, [b.x, b.y, b.z, b.yaw, 1.0, b.t * q.gait * pace, b.flash * 0.35, 0.0, 0.0, if b.dead > 0.0 { std.f32.min(0.8, b.dead * 0.3) } else if b.burn > 0.1 { 0.12 } else { 0.0 }, if b.dead > 0.0 { b.dead * 0.1 } else { 0.0 }, pace])
+        c.add(b.kind.to_u64(), q.tall, true, [b.x, b.y, b.z, b.yaw, 1.0, b.t * q.gait * pace, if b.dead > 0.12 { -std.f32.min(0.98, b.dead * 0.31) } else { b.flash * 0.4 }, 0.0, 0.0, if b.dead > 0.0 { std.f32.min(0.5, b.dead * 0.2) } else if b.burn > 0.1 { 0.12 } else { 0.0 }, if b.dead > 0.0 { b.dead * 0.1 } else { 0.0 }, pace])
     }
     // Servants.
     for p in w.pets {
@@ -90,7 +104,7 @@ pub fn Canvas.paint(mut c: Canvas, w: World) {
         let v = hyp(p.vx, p.vz)
         if m == 52 || m == 51 {
             let lunge = if m == 51 { std.f32.max(0.0, 1.0 - p.t * 3.0) } else { 0.0 }
-            c.add(m, 1.4, true, [p.x, p.y + 1.6 + 0.3 * std.f32.sin(t * 3.0 + p.seed * 9.0) - lunge * 0.7, p.z, p.yaw, if m == 51 { 1.5 } else { 0.9 }, t * 9.0, 0.0, 0.0, a.school.to_f32(), if m == 51 { 0.5 } else { 0.1 }, if m == 51 { 0.4 + lunge } else { 0.0 }, 1.0])
+            c.add(m, 1.4, true, [p.x, p.y + 1.6 + 0.3 * std.f32.sin(t * 3.0 + p.seed * 9.0) - lunge * 0.7, p.z, p.yaw, if m == 51 { 1.5 } else { 0.9 }, t * 9.0, 0.0, 0.0, a.school.to_f32(), if m == 51 { 1.0 } else { 0.1 }, if m == 51 { 0.4 + lunge } else { 0.0 }, 1.0])
         } else if m == 53 { c.add(m, 1.3, true, [p.x, p.y, p.z, p.yaw, 1.1, t * 5.0, 0.0, 0.0, 6.0, 0.08, 0.0, 1.0]) } else {
             let q = CREATURE[m]
             let s = (if a.radius > 3.0 { 1.35 } else { 1.0 }) * (0.92 + p.seed * 0.16)
@@ -103,12 +117,13 @@ pub fn Canvas.paint(mut c: Canvas, w: World) {
         let m = a.mesh.to_u64()
         let r = w.shots.r[i]
         let spin = m == 46 || m == 47 || m == 44
-        let size: f32 = if m == 43 { r * 1.7 } else if m == 46 || m == 50 { r } else { r * 1.6 }
-        c.add(m, std.f32.max(0.7, r), false, [w.shots.x[i], w.shots.y[i], w.shots.z[i], if spin { t * 15.0 } else { std.f32.atan2(w.shots.vx[i], w.shots.vz[i]) }, size, t * 14.0 + i.to_f32(), 0.0, 0.0, a.school.to_f32(), 1.0, 0.0, 1.0])
+        // Grows out of the hand in a few frames, and shrinks away instead of blinking out.
+        let size = (if m == 43 { r * 1.7 } else if m == 46 { r } else if m == 50 { r * 0.9 } else { r * 1.6 }) * std.f32.min(1.0, 0.3 + w.shots.age[i] * 9.0) * std.f32.min(1.0, 0.25 + w.shots.life[i] * 7.0)
+        c.add(m, std.f32.max(0.7, r), false, [w.shots.x[i], w.shots.y[i], w.shots.z[i], if spin { t * 15.0 } else { std.f32.atan2(w.shots.vx[i], w.shots.vz[i]) }, size, t * 14.0 + i.to_f32(), 0.0, 0.0, a.school.to_f32(), if m == 50 { 0.99 } else { 1.0 }, 0.0, 1.0])
     }
     for i in 0..w.darts.n {
         let r = w.darts.r[i]
-        c.add(42, r * 2.0, false, [w.darts.x[i], w.darts.y[i], w.darts.z[i], t * 3.0, r * 2.1, t * 8.0, 0.0, 0.0, w.darts.tint[i], 1.0, 0.0, 1.0])
+        c.add(42, r * 2.0, false, [w.darts.x[i], w.darts.y[i], w.darts.z[i], t * 3.0, r * 1.9 + 0.12 * std.f32.sin(t * 26.0 + i.to_f32()) * r, t * 8.0, 0.0, 0.0, w.darts.tint[i], 1.0, 0.0, 1.0])
     }
     // Orbits.
     for s in w.slots {
@@ -119,7 +134,7 @@ pub fn Canvas.paint(mut c: Canvas, w: World) {
             let p = orbit_spot(w, s, a, f, i)
             let r = a.radius * f.area
             let m = a.mesh.to_u64()
-            c.add(m, r * 2.0, false, [p.0, w.ground(p.0, p.1) + 1.1 + r * 0.3, p.1, if m == 44 || m == 47 { t * 9.0 } else { t * 2.0 }, if m == 42 { r * 0.78 } else { r * 1.1 }, t * 6.0, 0.0, 0.0, a.school.to_f32(), 1.0, 0.0, 1.0])
+            c.add(m, r * 2.0, false, [p.0, w.ground(p.0, p.1) + 1.1 + r * 0.3, p.1, if m == 44 || m == 47 { t * 9.0 } else { t * 2.0 }, if m == 42 { std.f32.min(r * 0.62, 0.5 + r * 0.32) } else { r * 1.05 }, t * 6.0, 0.0, 0.0, a.school.to_f32(), 1.0, 0.0, 1.0])
         }
     }
     for q in w.zones {
@@ -129,14 +144,16 @@ pub fn Canvas.paint(mut c: Canvas, w: World) {
                 if a.special >= 0.0 && a.school != 2u8 && -q.t < q.tick {
                     let up = -q.t * 62.0
                     let y = w.ground(q.x, q.z)
-                    c.add(a.mesh.to_u64(), q.r, false, [q.x - up * 0.35, y + up, q.z + up * 0.2, t * 5.0, q.r * 0.42, t * 6.0, 0.0, 0.0, q.tint, if a.mesh == 49u8 && q.tint < 0.5 { 0.62 } else { 1.0 }, if a.mesh == 43u8 { 1.4 } else { 0.0 }, 1.0])
+                    c.add(a.mesh.to_u64(), q.r, false, [q.x - up * 0.35, y + up, q.z + up * 0.2, t * 5.0, std.f32.min(q.r * 0.42, 1.1 + q.r * 0.12), t * 6.0, 0.0, 0.0, q.tint, 1.0, if a.mesh == 43u8 { 1.4 } else { 0.0 }, 1.0])
                 }
             }
             A_VORTEX => {
                 let a = ABILITY[q.src.ab.to_u64()]
                 let y = w.ground(q.x, q.z)
-                let grow = std.f32.min(1.0, q.t * 3.0)
-                if a.mesh == 58u8 { c.add(58, q.r * 2.4, false, [q.x, y, q.z, t * 7.0, std.f32.min(q.r * 0.5, 2.6 + q.r * 0.12) * grow, t * 9.0, 0.0, 0.0, q.tint, 0.97, 0.0, 1.0]) } else { c.add(42, q.r, false, [q.x, y + 1.6 + std.f32.min(q.r * 0.35, 5.0), q.z, t, std.f32.min(q.r * 0.62, 2.6 + q.r * 0.14) * grow, t * 2.0, 0.0, 0.0, if q.src.ab == 22u8 { 3.0 } else { q.tint }, if q.src.ab == 22u8 { -1.0 } else { 1.0 }, 0.0, 1.0]) }
+                // It swells, and just before it goes it clenches.
+                let u = q.t / q.life
+                let grow = std.f32.min(1.0, q.t * 3.5) * (if u > 0.86 { 1.0 - (u - 0.86) * 5.4 } else { 1.0 })
+                if a.mesh == 58u8 { c.add(58, q.r * 2.4, false, [q.x, y, q.z, t * 7.0, std.f32.min(q.r * 0.5, 2.6 + q.r * 0.12) * grow, t * 9.0, 0.0, 0.0, q.tint, 0.97, 0.0, 1.0]) } else { c.add(42, q.r, false, [q.x, y + 1.4 + std.f32.min(q.r * 0.2, 2.2), q.z, t, std.f32.min(q.r * 0.3, 1.2 + q.r * 0.06) * grow, t * 2.0, 0.0, 0.0, if q.src.ab == 22u8 { 3.0 } else { q.tint }, if q.src.ab == 22u8 { -1.0 } else { 1.0 }, 0.0, 1.0]) }
             }
             _ => {},
         }
@@ -144,12 +161,12 @@ pub fn Canvas.paint(mut c: Canvas, w: World) {
     for i in 0..w.gems.n {
         let k = w.gems.kind[i].to_u64()
         let v = w.gems.val[i]
-        let bob = 0.25 + 0.15 * std.f32.sin(t * 3.0 + i.to_f32())
+        let bob = if w.gems.vy[i] != 0.0 { 0.15 } else { 0.25 + 0.15 * std.f32.sin(t * 3.0 + i.to_f32()) }
         let mesh = if k == 4 { PROP_BASE + 28 } else { 54 + k }
-        let s = if k == 4 { 1.1 } else if k == 0 { std.f32.min(2.4, 0.8 + std.f32.sqrt(v) * 0.13) } else { 1.2 }
-        // Experience grades by value: green, blue, violet, gold.
-        let tint: f32 = if k == 0 { if v < 4.0 { 12.0 } else if v < 25.0 { 1.0 } else if v < 150.0 { 3.0 } else { 9.0 } } else { 9.0 }
-        c.add(mesh, 0.8 * s, false, [w.gems.x[i], w.gems.y[i] + (if k == 4 { 0.0 } else { bob }), w.gems.z[i], t * 2.0 + i.to_f32(), s, 0.0, 0.0, 0.0, tint, if k == 0 { 1.0 } else { 0.25 }, 0.0, 0.0])
+        let s = if k == 4 { 1.1 } else { (if k == 0 { std.f32.min(2.2, 0.8 + std.f32.sqrt(v) * 0.13) } else { 1.2 }) * std.f32.clamp(1.3 - w.gems.vy[i] * 0.16, 0.3, 1.0) }
+        // Experience grades by value: green, blue, violet, gold. The rest is gold, but for what heals and what calls.
+        let tint: f32 = if k == 0 { if v < 4.0 { 12.0 } else if v < 25.0 { 1.0 } else if v < 150.0 { 3.0 } else { 9.0 } } else if k == 2 { 11.0 } else if k == 3 { 2.0 } else { 9.0 }
+        c.add(mesh, 0.8 * s, false, [w.gems.x[i], w.gems.y[i] + (if k == 4 { 0.0 } else { bob }), w.gems.z[i], t * (if w.gems.vy[i] != 0.0 || w.gems.pull[i] > 0.0 { 11.0 } else { 2.0 }) + i.to_f32(), s, 0.0, 0.0, if w.gems.pull[i] > 0.0 { 2.0 + std.f32.min(0.9, w.gems.pull[i] * 2.0) } else { 0.0 }, tint, if k == 4 { 0.25 } else { 1.0 }, 0.0, 0.0])
     }
     // Interactive landmarks vanish once used.
     for p in w.places {
@@ -222,33 +239,51 @@ pub fn World.shape_of(w: World, q: Slot) -> Force {
 
 /// Ground decals, eight floats each: x, z, radius, kind, tint, progress, angle, length.
 /// Kinds: 0 nova edge, 1 pool, 2 swirl, 3 friendly mark, 4 hostile telegraph, 5 scorch, 6 aura,
-/// 7 place circle, 8 beam, 9 colossus shadow.
+/// 7 place circle, 8 beam, 9 shock ring, 10 sigil under the hero, 11 broken ground, 12 the hero's own ring.
+/// Later rows paint over earlier ones, so prints come first and whatever can hurt you comes last.
 pub fn World.decals(w: World, mut out: [f32]) -> u64 {
     let n: u64 = 0
     let max = out.len() / 8 - 1
+    let danger: u64 = 0
+    for q in w.zones { if q.kind == A_DOOM { danger += 1 } }
+    let soft = max - std.num.min(danger, 300u64) - 12
+    for q in w.marks {
+        let u = q.t / q.life
+        let v: [f32; 8] = [q.x, q.z, q.r, q.kind, q.tint, u, q.x * 1.7 + q.z, if q.kind == M_SHOCK && q.tint > 7.5 { 1.0 } else { w.calm }]
+        for k in 0..8 { out[n * 8 + k] = v[k] }
+        n += 1
+    }
     for q in w.zones {
-        if n >= max { return n }
+        if n >= soft || q.kind == A_DOOM { continue }
         let v: [f32; 8] = match q.kind {
-            A_NOVA => { if q.t <= 0.0 { continue }; [q.x, q.z, std.f32.min(q.r, q.t * q.q), 0.0, q.tint, q.t * q.q / q.r, 0.0, q.r] }
-            A_ZONE => [q.x, q.z, q.r, 1.0, q.tint, q.t / q.life, 0.0, std.f32.min(1.0, q.t * 5.0) * std.f32.min(1.0, (q.life - q.t) * 3.0)]
-            A_VORTEX => [q.x, q.z, q.r * 1.5, 2.0, if q.src.ab == 22u8 { 3.0 } else { q.tint }, q.t / q.life, w.time * 3.0, 1.0]
-            A_STRIKE => [q.x, q.z, q.r, 3.0, q.tint, std.f32.clamp(1.0 + q.t / std.f32.max(0.1, q.tick), 0.0, 1.0), 0.0, 1.0]
+            A_NOVA => { if q.t <= 0.0 { continue }; [q.x, q.z, std.f32.min(q.r, q.t * q.q), 0.0, q.tint, q.t * q.q / q.r, w.calm, q.r] }
+            A_ZONE => [q.x, q.z, q.r, 1.0, q.tint, q.t / q.life, q.x + q.z, w.calm * std.f32.min(1.0, q.t * 5.0) * std.f32.min(1.0, (q.life - q.t) * 3.0)]
+            A_VORTEX => [q.x, q.z, q.r * 1.15, 2.0, if q.src.ab == 22u8 { 3.0 } else { q.tint }, q.t / q.life, w.time * 3.0, w.calm]
+            A_STRIKE => [q.x, q.z, q.r, 3.0, q.tint, std.f32.clamp(1.0 + q.t / std.f32.max(0.1, q.tick), 0.0, 1.0), 0.0, w.calm]
             A_BEAM => [q.x, q.z, q.vz, 8.0, q.tint, q.t / q.life, q.q, q.r]
-            A_DOOM => [q.x, q.z, q.r, 4.0, q.tint, q.t / q.life, 0.0, 1.0]
-            _ => [q.x, q.z, q.r, 5.0, q.tint, q.t / q.life, 0.0, 1.0]
+            _ => { continue }
         }
         for k in 0..8 { out[n * 8 + k] = v[k] }
         n += 1
     }
     for s in w.slots {
         let a = ABILITY[s.ab.to_u64()]
-        if a.beh == B_AURA && n < max && w.p.alive { let v: [f32; 8] = [w.p.x, w.p.z, a.radius * w.shape_of(s).area, 6.0, a.school.to_f32(), std.f32.fract(w.time * 0.5), w.time, 1.0]; for k in 0..8 { out[n * 8 + k] = v[k] }; n += 1 }
+        if a.beh == B_AURA && n < max && w.p.alive { let v: [f32; 8] = [w.p.x, w.p.z, a.radius * w.shape_of(s).area, 6.0, a.school.to_f32(), std.f32.fract(w.time * 0.5), w.time, w.calm]; for k in 0..8 { out[n * 8 + k] = v[k] }; n += 1 }
     }
     for p in w.places {
         let r = place_reach(p.kind)
         if r <= 0.0 || p.used || p.kind == P_REFUGE || p.cd > 0.0 || hyp(p.x - w.p.x, p.z - w.p.z) > 110.0 { continue }
         if n >= max { return n }
         let v: [f32; 8] = [p.x, p.z, r, 7.0, if p.kind == P_RIFT { 3.0 } else if p.kind == P_WAYSTONE { 1.0 } else { 9.0 }, p.hold / place_time(p.kind), w.time * 0.3, 1.0]
+        for k in 0..8 { out[n * 8 + k] = v[k] }
+        n += 1
+    }
+    // Lost in your own light, you can still find your feet.
+    if w.p.alive && n < max { let v: [f32; 8] = [w.p.x, w.p.z, 1.15, 12.0, 10.0, std.f32.min(1.0, w.load * 1.2), w.time, 1.0]; for k in 0..8 { out[n * 8 + k] = v[k] }; n += 1 }
+    for q in w.zones {
+        if q.kind != A_DOOM { continue }
+        if n >= max { return n }
+        let v: [f32; 8] = [q.x, q.z, q.r, 4.0, TINT_FOE, q.t / q.life, 0.0, q.life - q.t]
         for k in 0..8 { out[n * 8 + k] = v[k] }
         n += 1
     }

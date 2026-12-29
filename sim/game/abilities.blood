@@ -46,7 +46,7 @@ pub fn World.unleash(mut w: World, ab: u64, src: Src, f: Force, x: f32, z: f32) 
     let own = src.gen == 0u8
     match a.beh {
         B_BOLT => {
-            let aim = w.aim_from(x, z, own)
+            let aim = w.aim_from(x, z, own, reach_of(a, f))
             let homing = a.special > 0.0
             for i in 0..f.count {
                 let k = i.to_f32()
@@ -54,10 +54,14 @@ pub fn World.unleash(mut w: World, ab: u64, src: Src, f: Force, x: f32, z: f32) 
                 let ang = if a.special == -3.0 || (!own && ab != 63) { 6.2832 * (k + w.rnd() * 0.5) / n } else if homing { aim + w.span(-1.3, 1.3) } else if n > 14.0 { aim + 6.2832 * k / n } else { aim + (k - (n - 1.0) * 0.5) * (if a.pierce > 50i32 { 0.5 } else { 0.17 }) }
                 w.shoot(ab, src, f, x, z, ang)
             }
-            if own { w.sound(6) }
+            if own {
+                w.sound(6)
+                let y = w.p.y + 1.1
+                w.spray(x + std.f32.cos(aim) * 0.7, y, z + std.f32.sin(aim) * 0.7, 5.0, if a.school == 6u8 || a.school == 2u8 { 1.0 } else { 9.0 }, tint, 1.6, 0.11, 0.3, 0.6, std.f32.cos(aim) * 6.0, std.f32.sin(aim) * 6.0, 0.3)
+            }
         }
         B_STRIKE => {
-            let aim = w.aim_from(x, z, own)
+            let aim = w.aim_from(x, z, own, 46.0)
             for i in 0..f.count {
                 let k = i.to_f32()
                 let tx = x
@@ -84,7 +88,7 @@ pub fn World.unleash(mut w: World, ab: u64, src: Src, f: Force, x: f32, z: f32) 
                 w.zones.push(Zone { kind: A_NOVA, x: x, z: z, vx: 0.0, vz: 0.0, r: a.radius * f.area, q: a.speed * (0.7 + 0.3 * f.area), t: -(i.to_f32() * 0.22), life: 9.0, tick: 0.0, dmg: f.dmg, src: src, tint: tint })
             }
             w.sound(if a.radius > 14.0 { 9 } else { 8 })
-            if a.radius > 14.0 { w.shake = std.f32.min(1.0, w.shake + 0.35) }
+            if a.radius > 14.0 { w.shake = std.f32.min(1.0, w.shake + 0.35); w.punch = std.f32.max(w.punch, 0.6) }
         }
         B_ZONE => {
             for i in 0..f.count {
@@ -109,15 +113,14 @@ pub fn World.unleash(mut w: World, ab: u64, src: Src, f: Force, x: f32, z: f32) 
             w.sound(10)
         }
         B_BEAM => {
-            let aim = w.aim_from(x, z, own) - a.speed * a.life * 0.5
+            let aim = w.aim_from(x, z, own, 46.0) - a.speed * a.life * 0.5
             for i in 0..f.count { if w.zones.len() < AREA_MAX { w.zones.push(Zone { kind: A_BEAM, x: x, z: z, vx: a.speed, vz: a.special * f.area, r: a.radius * f.area, q: aim + 6.2832 * i.to_f32() / f.count.to_f32(), t: 0.0, life: a.life * f.dur, tick: 0.0, dmg: f.dmg, src: src, tint: tint }) } }
             w.sound(11)
         }
         B_RIFT => {
             w.blast(x, z, a.radius * f.area, f.dmg, src, 8.0)
-            w.mark(x, z, a.radius * f.area, tint, 0.6)
-            w.burst(x, w.ground(x, z) + 1.0, z, 60.0, 1.0, tint, 14.0, 0.3, 0.6, 2.0)
-            w.light(x, z, 24.0, 3.0, tint)
+            w.bloom(x, z, a.radius * f.area, a.school)
+            w.mark(x, z, a.radius * f.area * 0.8, tint, M_CRACK, 1.4)
             for i in 0..f.count + 3 { w.shoot(63, Src { slot: src.slot, ab: 63u8, gen: 1u8, dmg: f.dmg * 0.6 }, Force { dmg: f.dmg * 0.6, pierce: 99i32, ..f }, x, z, 6.2832 * i.to_f32() / (f.count + 3).to_f32()) }
             w.sound(12)
         }
@@ -126,13 +129,17 @@ pub fn World.unleash(mut w: World, ab: u64, src: Src, f: Force, x: f32, z: f32) 
 }
 
 /// Which way to shoot: the player's aim if they are aiming, else the nearest trouble.
-priv fn World.aim_from(mut w: World, x: f32, z: f32, own: bool) -> f32 {
+priv fn World.aim_from(mut w: World, x: f32, z: f32, own: bool, reach: f32) -> f32 {
     if own && w.in_.aim { return std.f32.atan2(w.in_.az, w.in_.ax) }
-    let t = w.nearest(x, z, 46.0, [])
+    let t = w.nearest(x, z, reach, [])
     if t == NOBODY { return if own { std.f32.atan2(std.f32.cos(w.p.yaw), std.f32.sin(w.p.yaw)) } else { w.span(0.0, 6.2832) } }
     let p = w.where_is(t)
     std.f32.atan2(p.1 - z, p.0 - x)
 }
+
+/// How far a bolt gets before it dies. Aiming past that is only ever a miss.
+@inline
+priv fn reach_of(a: Ability, f: Force) -> f32 { std.f32.min(46.0, a.speed * f.vel * a.life * std.f32.min(f.dur, 3.0) * 0.9 + a.radius) }
 
 pub fn World.shoot(mut w: World, ab: u64, src: Src, f: Force, x: f32, z: f32, ang: f32) {
     let i = w.shots.n
@@ -172,9 +179,10 @@ priv fn World.lash(mut w: World, ab: u64, src: Src, f: Force, x: f32, z: f32, re
         seen.push(t.to_u32())
         let p = w.where_is(t)
         let by = w.ground(p.0, p.1) + 1.0
-        w.arc(ax, ay, az, p.0, by, p.1, 0.24, 0.0, 2.0, 0.16)
-        if h < 4 { w.light(p.0, p.1, 5.0, 0.9, 2.0) }
-        if t >= BOSS_BASE { w.hurt_boss(t - BOSS_BASE, d, src) } else { w.hurt(t, d, src, 0.0, 0.0) }
+        w.arc(ax, ay, az, p.0, by, p.1, 0.2, 0.0, 2.0, 0.2)
+        if h < 4 { w.light(p.0, p.1, 4.5, 0.8, 2.0) }
+        if h < 6 { w.spray(p.0, by, p.1, 4.0, 1.0, 2.0, 5.0, 0.09, 0.24, 1.4, 0.0, 0.0, 0.1) }
+        if t >= BOSS_BASE { w.hurt_boss(t - BOSS_BASE, d, src) } else { w.hurt(t, d, src, (p.0 - ax) * 0.2, (p.1 - az) * 0.2) }
         ax = p.0
         ay = by
         az = p.1
@@ -231,6 +239,13 @@ pub fn World.drive_slots(mut w: World) {
                 q.ang += a.speed * w.stats[VELOCITY] * dt
                 q.tick += dt * std.f32.sqrt(haste)
                 q.cd -= dt * haste
+                if w.tick % 2 == 0 && w.spare() {
+                    let f = w.shape_of(q)
+                    let one = (w.tick / 2) % f.count
+                    let p = orbit_spot(w, q, a, f, one)
+                    let r = a.radius * f.area
+                    w.wake(p.0, w.ground(p.0, p.1) + 1.1 + r * 0.3, p.1, r, a.school, 0.0, 0.0)
+                }
                 if q.tick > 0.18 {
                     q.tick = 0.0
                     let f = w.force(s)
@@ -253,6 +268,11 @@ pub fn World.drive_slots(mut w: World) {
             B_AURA => {
                 q.tick += dt * std.f32.sqrt(haste)
                 q.cd -= dt * haste
+                if w.tick % 3 == 0 {
+                    let r = a.radius * w.shape_of(q).area
+                    w.whirl(w.p.x, w.p.y + 1.6, w.p.z, 3.0 + r * 0.3, 9.0, 1.0, 0.7, 0.11, 0.9, -1.4, r * 0.95, 5.5, 0.0)
+                    if w.tick % 12 == 0 { w.whirl(w.p.x, w.p.y + 0.4, w.p.z, 2.0 + r * 0.2, 2.0, 23.0, 0.4, 1.1, 0.8, 0.2, -(r * 0.8), 6.0, 0.0) }
+                }
                 if q.tick > 0.3 {
                     q.tick = 0.0
                     let f = w.force(s)
@@ -272,14 +292,15 @@ pub fn World.drive_slots(mut w: World) {
                         let x = w.p.x + w.span(-3.0, 3.0)
                         let z = w.p.z + w.span(-3.0, 3.0)
                         w.pets.push(Pet { x: x, z: z, y: w.ground(x, z), vx: 0.0, vz: 0.0, yaw: 0.0, cd: w.rnd(), life: 1000000.0, slot: s.to_u8(), ab: q.ab, seed: w.rnd(), t: 0.0 })
-                        w.burst(x, w.ground(x, z) + 0.5, z, 14.0, 0.0, a.school.to_f32(), 3.0, 0.3, 0.6, 3.0)
+                        w.arrive(x, z, a.school)
                     }
                 }
             }
             _ => {
                 q.cd -= dt * haste
                 if q.cd <= 0.0 {
-                    let near = w.heat > 0.0 || w.bosses.len() > 0 || a.beh == B_TURRET
+                    // A weapon that cannot reach anyone waits; one that can goes off the moment someone steps in.
+                    let near = if a.beh == B_BOLT { let f = w.shape_of(q); w.nearest(w.p.x, w.p.z, std.f32.min(46.0, a.speed * w.stats[VELOCITY] * a.life * std.f32.min(w.stats[DURATION], 3.0) * 0.9 + a.radius * f.area), []) != NOBODY } else { w.heat > 0.0 || w.bosses.len() > 0 || a.beh == B_TURRET }
                     if near || w.in_.aim {
                         let l = std.f32.min(q.lvl.to_f32() - 1.0, 14.0)
                         q.cd = std.f32.max(0.12, a.cd * std.f32.pow(0.955, l))
@@ -289,7 +310,7 @@ pub fn World.drive_slots(mut w: World) {
                         let times: u64 = 1 + twice.to_u64() + (if w.rnd() < twice - std.f32.floor(twice) { 1u64 } else { 0u64 })
                         for _ in 0..std.num.min(times, 5u64) {
                             if a.beh == B_TURRET {
-                                for i in 0..f.count { if w.pets.len() < PET_MAX { let x = w.p.x + w.span(-4.0, 4.0); let z = w.p.z + w.span(-4.0, 4.0); w.pets.push(Pet { x: x, z: z, y: w.ground(x, z), vx: 0.0, vz: 0.0, yaw: 0.0, cd: w.rnd() * 0.4, life: a.life * f.dur, slot: s.to_u8(), ab: q.ab, seed: w.rnd(), t: 0.0 }) } }
+                                for i in 0..f.count { if w.pets.len() < PET_MAX { let x = w.p.x + w.span(-4.0, 4.0); let z = w.p.z + w.span(-4.0, 4.0); w.pets.push(Pet { x: x, z: z, y: w.ground(x, z), vx: 0.0, vz: 0.0, yaw: 0.0, cd: w.rnd() * 0.4, life: a.life * f.dur, slot: s.to_u8(), ab: q.ab, seed: w.rnd(), t: 0.0 }); w.arrive(x, z, a.school) } }
                             } else { w.unleash(ab, src, f, w.p.x, w.p.z) }
                         }
                     } else { q.cd = 0.1 }
@@ -307,7 +328,7 @@ pub fn World.drive_slots(mut w: World) {
             if t != NOBODY {
                 let p = w.where_is(t)
                 let y = w.ground(p.0, p.1)
-                for i in 0..3 { w.arc(p.0 + w.span(-3.0, 3.0), y + 42.0, p.1 + w.span(-3.0, 3.0), p.0, y, p.1, 0.6, 0.0, 2.0, 0.3) }
+                for i in 0..3 { w.arc(p.0 + w.span(-3.0, 3.0), y + 42.0, p.1 + w.span(-3.0, 3.0), p.0, y, p.1, 0.5, 0.0, 2.0, 0.3) }
                 w.boom(p.0, p.1, 4.5, 60.0 * w.fury() * (1.0 + w.level.to_f32() * 0.12), Src { slot: LOOSE.to_u8(), ab: 9u8, gen: 1u8, dmg: 60.0 }, 5.0)
             }
         }
@@ -392,6 +413,7 @@ pub fn World.drive_shots(mut w: World) {
         w.shots.x[i] = nx
         w.shots.z[i] = nz
         w.shots.y[i] = mix(w.shots.y[i], w.ground(nx, nz) + 0.9 + r * 0.3, std.f32.min(1.0, dt * 14.0))
+        if (i + w.tick) % 3 == 0 && w.spare() { w.wake(nx, w.shots.y[i], nz, r, a.school, w.shots.vx[i], w.shots.vz[i]) }
         if !gone {
             if a.pierce > 50i32 {
                 // Broad blades: area ticks spaced so each foe is cut about once per pass.
@@ -416,7 +438,6 @@ pub fn World.drive_shots(mut w: World) {
                     w.shots.last[i] = t.to_u32()
                     let v = hyp(w.shots.vx[i], w.shots.vz[i]) + 0.01
                     if t >= BOSS_BASE { w.hurt_boss(t - BOSS_BASE, w.shots.dmg[i], src) } else { w.hurt(t, w.shots.dmg[i], src, w.shots.vx[i] / v * a.knock, w.shots.vz[i] / v * a.knock) }
-                    w.burst(nx, w.shots.y[i], nz, 4.0, 1.0, a.school.to_f32(), 5.0, 0.12, 0.25, 1.0)
                     if a.trig == T_HIT { w.sub_from(src, w.shots.dmg[i], nx, nz) }
                     w.shots.pierce[i] -= 1i32
                     if w.shots.pierce[i] < 0i32 { gone = true }
@@ -483,7 +504,8 @@ pub fn World.drive_zones(mut w: World) {
                     let r0 = std.f32.max(0.0, before) * q.q
                     let r1 = std.f32.min(q.r, q.t * q.q)
                     w.ring(q.x, q.z, r0, r1, q.dmg, q.src, if w.boons[BO_HORIZON] { -a.knock } else { a.knock })
-                    if q.tick <= 0.0 { q.tick = 0.03; w.light(q.x, q.z, r1 * 1.6 + 2.0, 1.4, q.tint) }
+                    if q.tick <= 0.0 { q.tick = 0.03; w.froth(q.x, q.z, r1, a.school) }
+                    w.light(q.x, q.z, r1 * 1.3 + 2.0, 1.1 * (1.0 - 0.7 * r1 / q.r), q.tint)
                     gone = r1 >= q.r
                     if gone && a.trig == T_END { w.sub_from(q.src, q.dmg, q.x, q.z) }
                 } else { gone = false }
@@ -492,7 +514,8 @@ pub fn World.drive_zones(mut w: World) {
             A_ZONE => {
                 q.tick -= dt
                 if q.tick <= 0.0 { q.tick = 0.4; w.blast(q.x, q.z, q.r, q.dmg, q.src, 0.0) }
-                w.light(q.x, q.z, q.r * 1.7, 0.7, q.tint)
+                if (i + w.tick) % 5 == 0 { w.seethe(q, a.school) }
+                w.light(q.x, q.z, q.r * 1.4, 0.45, q.tint)
             }
             A_VORTEX => {
                 q.x += q.vx * dt
@@ -509,9 +532,9 @@ pub fn World.drive_zones(mut w: World) {
                     q.tick = 0.25
                     w.blast(q.x, q.z, q.r, q.dmg, q.src, 0.0)
                     if a.trig == T_TICK { w.sub_from(q.src, q.dmg, q.x, q.z) }
-                    w.burst(q.x, w.ground(q.x, q.z) + 0.6, q.z, 5.0, if a.school == 0u8 { 3.0 } else { 0.0 }, q.tint, q.r * 2.0, 0.3, 0.7, 5.0)
                 }
-                w.light(q.x, q.z, q.r * 2.4, 1.5, q.tint)
+                if (i + w.tick) % 2 == 0 { w.churn(q, a) }
+                w.light(q.x, q.z, q.r * 1.8, 0.9, q.tint)
                 if gone && a.trig == T_END {
                     w.sub_from(q.src, q.dmg, q.x, q.z)
                     w.boom(q.x, q.z, q.r, q.dmg * 2.0, q.src, 14.0)
@@ -519,11 +542,21 @@ pub fn World.drive_zones(mut w: World) {
             }
             A_STRIKE => {
                 gone = q.t >= 0.0
+                // Falling things drag a tail down the sky.
+                if !gone && a.special >= 0.0 && a.school != 2u8 && -q.t < q.tick {
+                    let up = -q.t * 62.0
+                    let y = w.ground(q.x, q.z) + up
+                    let sx = q.x - up * 0.35
+                    let sz = q.z + up * 0.2
+                    w.arc(sx - 2.6 - q.r * 0.7, y + 7.4 + q.r * 2.0, sz + 1.5 + q.r * 0.4, sx, y, sz, q.r * 0.24, 3.0, q.tint, 0.09)
+                    w.wake(sx, y, sz, q.r * 0.7, a.school, 0.0, 0.0)
+                    if a.school == 0u8 && w.spare() { w.spray(sx, y, sz, 1.0, 2.0, 21.0, 0.6, q.r * 0.3, 0.7, 0.6, 0.0, 0.0, q.r * 0.2) }
+                }
                 if gone {
                     let y = w.ground(q.x, q.z)
                     w.boom(q.x, q.z, q.r, q.dmg, q.src, a.knock)
                     w.sound(if a.school == 2u8 { 7 } else { 13 })
-                    if a.school == 2u8 { w.arc(q.x + w.span(-5.0, 5.0), y + 40.0, q.z + w.span(-5.0, 5.0), q.x, y, q.z, 0.55, 0.0, 2.0, 0.22) }
+                    if a.school == 2u8 { w.arc(q.x + w.span(-5.0, 5.0), y + 40.0, q.z + w.span(-5.0, 5.0), q.x, y, q.z, 0.5, 0.0, 2.0, 0.26) }
                     if a.trig == T_END { for _ in 0..3 { w.sub_from(q.src, q.dmg * 0.7, q.x, q.z) } }
                 }
             }
@@ -537,15 +570,28 @@ pub fn World.drive_zones(mut w: World) {
                     w.sear(q.x, q.z, q.q, q.r, q.vz, q.dmg * 0.55, q.src)
                     if a.trig == T_TICK && w.rnd() < 0.5 { let m = q.r * w.span(0.3, 0.9); w.sub_from(q.src, q.dmg, q.x + std.f32.cos(q.q) * m, q.z + std.f32.sin(q.q) * m) }
                 }
-                for s in 1..5 { let m = q.r * s.to_f32() * 0.22; w.light(q.x + std.f32.cos(q.q) * m, q.z + std.f32.sin(q.q) * m, q.vz * 3.0 + 3.0, 1.1, q.tint) }
+                if w.tick % 2 == 0 {
+                    // Where it touches the ground the ground objects.
+                    let m = q.r * w.cycle(7)
+                    let bx = q.x + std.f32.cos(q.q) * m
+                    let bz = q.z + std.f32.sin(q.q) * m
+                    w.spray(bx, w.ground(bx, bz) + 0.4, bz, 3.0, 1.0, q.tint, 5.0, 0.11, 0.35, 3.0, 0.0, 0.0, q.vz * 0.5)
+                    w.spray(bx, w.ground(bx, bz) + 0.4, bz, 1.0, 9.0, q.tint, 1.0, 0.13, 0.9, 2.0, 0.0, 0.0, q.vz)
+                    w.mark(bx, bz, q.vz * 1.5, q.tint, M_SCORCH, 0.9)
+                }
+                for s in 1..5 { let m = q.r * s.to_f32() * 0.22; w.light(q.x + std.f32.cos(q.q) * m, q.z + std.f32.sin(q.q) * m, q.vz * 2.4 + 2.4, 0.7, q.tint) }
             }
             A_DOOM => {
                 if gone {
                     if hyp(w.p.x - q.x, w.p.z - q.z) < q.r && w.p.y < w.ground(q.x, q.z) + 5.0 { w.wound(q.dmg) }
-                    w.burst(q.x, w.ground(q.x, q.z) + 0.5, q.z, 34.0, 1.0, q.tint, q.r * 2.2, 0.35, 0.5, 6.0)
-                    w.burst(q.x, w.ground(q.x, q.z) + 0.5, q.z, 9.0, 2.0, 13.0, q.r, q.r * 0.5, 1.3, 2.0)
-                    w.light(q.x, q.z, q.r * 2.5, 2.4, q.tint)
-                    w.shake = std.f32.min(1.0, w.shake + 0.14)
+                    let y = w.ground(q.x, q.z)
+                    w.spray(q.x, y + 0.4, q.z, 26.0, 1.0, TINT_FOE, q.r * 2.2, 0.2, 0.45, 7.0, 0.0, 0.0, q.r * 0.6)
+                    w.spray(q.x, y + 0.3, q.z, 12.0, 4.0, 22.0, q.r * 1.2, 0.2, 1.0, 8.0, 0.0, 0.0, q.r * 0.6)
+                    w.spray(q.x, y + 0.5, q.z, 8.0, 2.0, 13.0, q.r, q.r * 0.45, 1.1, 2.0, 0.0, 0.0, q.r * 0.5)
+                    w.mark(q.x, q.z, q.r * 1.25, TINT_FOE, M_SHOCK, 0.32)
+                    w.mark(q.x, q.z, q.r, 0.0, M_CRACK, 2.6)
+                    w.light(q.x, q.z, q.r * 2.2, 1.8, TINT_FOE)
+                    w.thump(q.x, q.z, 0.18)
                     w.sound(13)
                 }
             }
@@ -594,7 +640,7 @@ pub fn World.drive_pets(mut w: World) {
         let s = q.slot.to_u64()
         // A fused-away ability takes its servants with it.
         if q.life <= 0.0 || (s < SLOTS && (s >= w.slots.len() || w.slots[s].ab != q.ab)) {
-            w.burst(q.x, q.y + 0.6, q.z, 10.0, 0.0, a.school.to_f32(), 3.0, 0.3, 0.5, 2.0)
+            w.spray(q.x, q.y + 0.6, q.z, 8.0, 9.0, a.school.to_f32(), 2.0, 0.13, 0.8, 2.4, 0.0, 0.0, 0.4)
             evict(mut w.pets, i)
             continue
         }
@@ -630,7 +676,9 @@ pub fn World.drive_pets(mut w: World) {
                 let ang = std.f32.atan2(dz, dx) + w.span(-0.05, 0.05)
                 w.shoot(61, Src { slot: q.slot, ab: 61u8, gen: 1u8, dmg: f.dmg }, f, q.x, q.z, ang)
                 if sub == 66 && w.rnd() < 0.22 { w.cast(66, Src { slot: q.slot, ab: 66u8, gen: 1u8, dmg: f.dmg * 1.2 }, q.x, q.z) }
-                w.light(q.x, q.z, 4.0, 0.8, 6.0)
+                w.light(q.x, q.z, 4.0, 0.7, 6.0)
+                w.spray(q.x + std.f32.cos(ang) * 0.9, q.y + 1.0, q.z + std.f32.sin(ang) * 0.9, 1.0, 6.0, 6.0, 0.0, 0.6, 0.07, 0.0, 0.0, 0.0, 0.0)
+                w.spray(q.x, q.y + 1.0, q.z, 1.0, 4.0, 20.0, 0.6, 0.06, 0.7, 3.2, -std.f32.sin(ang) * 2.0, std.f32.cos(ang) * 2.0, 0.1)
             }
             q.y = w.ground(q.x, q.z)
         } else {
@@ -650,11 +698,76 @@ pub fn World.drive_pets(mut w: World) {
                     let hits = w.blast(q.x + dx / d * a.radius * 0.5, q.z + dz / d * a.radius * 0.5, a.radius * f.area, f.dmg, src, a.knock)
                     q.t = 0.0
                     if hits > 0 && a.trig == T_HIT && w.rnd() < 0.3 { w.sub_from(src, f.dmg, q.x, q.z) }
-                    if a.radius > 3.0 { w.burst(q.x, q.y + 0.3, q.z, 12.0, 2.0, 13.0, 5.0, 0.8, 0.6, 1.0); w.mark(q.x, q.z, a.radius * f.area, a.school.to_f32(), 0.35); w.shake = std.f32.min(1.0, w.shake + 0.06) }
+                    if a.radius > 3.0 {
+                        let r = a.radius * f.area
+                        w.spray(q.x, q.y + 0.2, q.z, 14.0, 2.0, 13.0, 4.0, 0.8, 0.6, 0.8, 0.0, 0.0, -r * 0.4)
+                        w.spray(q.x, q.y + 0.2, q.z, 10.0, 4.0, 22.0, 4.0, 0.15, 0.9, 6.0, 0.0, 0.0, r * 0.5)
+                        w.mark(q.x, q.z, r * 1.1, a.school.to_f32(), M_SHOCK, 0.32)
+                        w.mark(q.x, q.z, r * 0.8, a.school.to_f32(), M_CRACK, 1.3)
+                        w.thump(q.x, q.z, 0.1 * w.calm)
+                    } else {
+                        // Claws, swords and jaws leave a cut in the air.
+                        let ux = dx / d
+                        let uz = dz / d
+                        w.spray(q.x + ux * a.radius * 0.6, q.y + 0.9, q.z + uz * a.radius * 0.6, 1.0, 7.0, a.school.to_f32(), 0.0, (0.7 + a.radius * 0.5) * f.area, 0.17, 0.0, ux * 3.0, uz * 3.0, 0.0)
+                    }
                 }
             }
         }
         w.pets[i] = q
         i += 1
+    }
+}
+
+/// A number that walks 0.15 .. 0.95 with the clock: scatter for things that must not touch the dice.
+@inline
+priv fn World.cycle(w: World, step: u64) -> f32 { 0.15 + 0.8 * ((w.tick * step) % 17).to_f32() / 17.0 }
+
+/// Something stepping out of nowhere to help.
+priv fn World.arrive(mut w: World, x: f32, z: f32, school: u8) {
+    let y = w.ground(x, z)
+    w.mark(x, z, 1.7, school.to_f32(), M_SHOCK, 0.4)
+    w.spray(x, y + 0.1, z, 6.0, 4.0, 22.0, 1.6, 0.1, 0.8, 4.0, 0.0, 0.0, 0.5)
+    w.whirl(x, y + 0.1, z, 12.0, 9.0, school.to_f32(), 0.4, 0.12, 0.8, 3.4, -0.9, 3.0, 0.0)
+    w.spray(x, y + 0.2, z, 3.0, 2.0, 13.0, 1.4, 0.5, 0.5, 0.6, 0.0, 0.0, 0.5)
+}
+
+/// The surface of a pool.
+priv fn World.seethe(mut w: World, q: Zone, school: u8) {
+    let y = w.ground(q.x, q.z)
+    let n = 1.0 + q.r * 0.4
+    match school {
+        3 => {
+            w.whirl(q.x, y + 0.2, q.z, n * 1.5, 10.0, 3.0, 0.2, 0.09, 0.45, 0.1, -q.r, 1.2, -4.0)
+            w.spray(q.x, y + 0.2, q.z, n * 0.6, 2.0, 3.0, 0.4, 0.6, 0.9, 0.7, 0.0, 0.0, q.r * 0.7)
+        }
+        4 => {
+            w.spray(q.x, y + 0.3, q.z, n * 1.6, 14.0, 4.0, 0.5, 0.14, 1.5, 0.9, 0.0, 0.0, q.r * 0.9)
+            w.spray(q.x, y + 0.3, q.z, n * 0.35, 2.0, 4.0, 0.5, 1.0, 1.3, 0.4, 0.0, 0.0, q.r * 0.7)
+        }
+        0 => { w.spray(q.x, y + 0.1, q.z, n, 5.0, 0.0, 0.3, 0.5, 0.45, 1.6, 0.0, 0.0, q.r * 0.8); w.spray(q.x, y + 0.1, q.z, n * 0.5, 3.0, 0.0, 0.5, 0.09, 0.9, 1.8, 0.0, 0.0, q.r * 0.8) }
+        _ => { w.spray(q.x, y + 0.2, q.z, n, 9.0, q.tint, 0.5, 0.12, 1.0, 1.4, 0.0, 0.0, q.r * 0.8) }
+    }
+}
+
+/// What a vortex picks up and throws round.
+priv fn World.churn(mut w: World, q: Zone, a: Ability) {
+    let y = w.ground(q.x, q.z)
+    let n = 1.0 + q.r * 0.3
+    if a.mesh == 58u8 {
+        // A funnel: everything goes round and up.
+        let hot = a.school == 0u8
+        w.whirl(q.x, y + 0.3, q.z, n * 1.3, if hot { 5.0 } else { 1.0 }, q.tint, 0.6, if hot { 0.5 + q.r * 0.06 } else { 0.12 }, 0.5, 5.0, q.r * 0.7, 8.0, -1.0)
+        w.whirl(q.x, y + 0.2, q.z, n * 0.7, 2.0, 13.0, 0.5, 0.5 + q.r * 0.14, 0.7, 2.2, -q.r * 0.8, 7.0, -1.5)
+        if w.tick % 6 < 2 { w.whirl(q.x, y + 0.4, q.z, n * 0.6, 4.0, 22.0, 0.6, 0.12, 0.9, 7.0, q.r * 0.6, 7.0, 0.0) }
+        return
+    }
+    let u = q.t / q.life
+    if q.src.ab == 22u8 || a.school == 5u8 {
+        w.whirl(q.x, y + 1.8, q.z, n * 2.2, 10.0, if q.src.ab == 22u8 { 3.0 } else { 5.0 }, 0.3, 0.1, 0.5, 0.0, -(q.r * 1.25), 5.0, -q.r * 2.1)
+    } else {
+        // A captive sun: streams fall in, and it spits when it is about to go.
+        w.whirl(q.x, y + 2.0, q.z, n * 1.6, 10.0, q.tint, 0.4, 0.13, 0.5, 0.4, -(q.r * 1.15), 4.0, -q.r * 1.9)
+        if u > 0.7 { w.spray(q.x, y + 2.4, q.z, 2.0 + q.r * 0.3, 3.0, q.tint, q.r * 1.2, 0.14, 0.7, 2.0, 0.0, 0.0, 0.4) }
     }
 }

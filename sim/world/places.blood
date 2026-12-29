@@ -306,7 +306,7 @@ pub fn World.visit(mut w: World) {
         w.places[i].used = p.kind != P_MERCHANT
         w.sound(17)
         w.note(10.0, p.kind.to_f32(), i.to_f32())
-        w.burst(p.x, p.y + 1.5, p.z, 60.0, 0.0, 9.0, 7.0, 0.35, 1.2, 6.0)
+        w.spray(p.x, p.y + 1.0, p.z, 50.0, 9.0, 9.0, 3.0, 0.18, 1.4, 6.0, 0.0, 0.0, 0.6); w.mark(p.x, p.z, 9.0, 9.0, M_SHOCK, 0.6)
         match p.kind {
             P_WAYSTONE => { w.p.hp = std.f32.min(w.max_hp(), w.p.hp + w.max_hp() * 0.4); w.rerolls += 1u32; w.embers += 3.0 }
             P_SHRINE => { w.offer_shrine() }
