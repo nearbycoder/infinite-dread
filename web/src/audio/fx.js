@@ -20,7 +20,7 @@ export class Fx {
   r(a = 1) { return (this.e.rnd() * 2 - 1) * a }
   p(name, m, v, o) { return this.e.play(name, m, v * this.gain, o) }
   /** Play a cue, more gently the sooner it comes after the last of its kind. Ten levels at once should not be ten fanfares. */
-  cue(i, span, f) { const t = this.now, gap = t - this.last[i]; this.last[i] = t; if (gap < .09) return; this.gain = gap < span ? .42 + .58 * gap / span : 1; f(); this.gain = 1 }
+  cue(i, span, f) { const t = this.now, gap = t - this.last[i]; if (gap < .09) return; this.last[i] = t; this.gain = gap < span ? .42 + .58 * gap / span : 1; f(); this.gain = 1 }
 
   frame(a) {
     const e = this.e, S = this.s, st = a[AT.state], was = this.state; if (st !== was) this.enter(st, was); this.busy *= .94; const t = this.now
