@@ -86,7 +86,7 @@ export class Game {
       else if (k === 7) { if (!s.regions.includes(a)) s.regions.push(a); for (const f of C.regions[a].foes) s.foes[f] = 1; if (this.h[H.time] > 4) ui.banner(b ? 'You have not been here before' : 'You enter', C.regions[a].name, C.regions[a].line); this.audio.region = a }
       else if (k === 9) { this.places = this.sim.places(); if (PLACE[a].pin && a > 0 && this.h[H.time] > 3) ui.toast(pin(PLACE[a].color), PLACE[a].name + ' nearby', PLACE[a].say ?? '') }
       else if (k === 10) { this.places = this.sim.places(); if (a === 1) ui.toast(pin(PLACE[1].color), 'Waystone lit', 'You can travel here from the map.') }
-      else if (k === 11) { const kind = Math.floor(a / 1000), id = a % 1000, r = Math.floor(b / 100), v = b - r * 100; if (kind === 2) ui.toast(sigil(id, C.abilities[id]), C.abilities[id].name, `${RARITY[r][0]}: +${v} level${v > 1 ? 's' : ''}`); else if (kind === 3) ui.toast(statIcon(id, RARITY[r][1]), C.stats[id].name, RARITY[r][0]); else if (kind === 4) ui.toast(boonIcon(id), C.boons[id].name, C.boons[id].line) }
+      else if (k === 11) { const kind = Math.floor(a / 1000), id = a % 1000, r = clamp(Math.floor(b / 100), 0, RARITY.length - 1), v = b - r * 100; if (kind === 2) ui.toast(sigil(id, C.abilities[id]), C.abilities[id].name, `${RARITY[r][0]}: +${v} level${v > 1 ? 's' : ''}`); else if (kind === 3) ui.toast(statIcon(id, RARITY[r][1]), C.stats[id].name, RARITY[r][0]); else if (kind === 4) ui.toast(boonIcon(id), C.boons[id].name, C.boons[id].line) }
       else if (k === 12) { ui.banner('The clause applies', 'Phoenix', 'Not tonight.', 'gold'); this.slow = 1.2 }
     }
   }

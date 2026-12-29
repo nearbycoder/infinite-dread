@@ -260,7 +260,7 @@ pub fn World.take(mut w: World, i: u64) -> bool {
         O_GOLD => { w.gold += o.amount }
         _ => {},
     }
-    if w.offer_kind == 1u8 { w.note(11.0, o.kind.to_f32() * 1000.0 + o.id.to_f32(), o.rarity.to_f32() * 100.0 + o.amount) }
+    if w.offer_kind == 1u8 { w.note(11.0, o.kind.to_f32() * 1000.0 + o.id.to_f32(), o.rarity.to_f32() * 100.0 + std.f32.clamp(o.amount, 0.0, 99.0)) }
     w.offers.clear()
     w.sound(1)
     true
