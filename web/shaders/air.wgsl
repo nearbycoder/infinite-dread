@@ -26,7 +26,7 @@ struct O { @location(0) ao: vec4f, @location(1) haze: vec4f }
   }
   // Haze: walk from the lens to the surface and ask at every step whether the sun, or a fire, reaches it.
   let ray = p - F.eye.xyz; let len = min(length(ray), 140.0); let dir = ray / max(length(ray), 0.001); let N = i32(F.opt.y * 0.4 + 6.0); var T = 1.0; var L = vec3f(0);
-  let mu = dot(dir, F.sun.xyz); let ph = 0.30 + 2.3 * pow(max(mu, 0.0), 9.0) + 0.65 * pow(max(mu, 0.0), 2.0); let thick = F.fog.w * 0.50 + 0.0005; var last = 0.0;
+  let mu = dot(dir, F.sun.xyz); let ph = 0.30 + 2.3 * pow(max(mu, 0.0), 9.0) + 0.65 * pow(max(mu, 0.0), 2.0); let thick = (F.fog.w * 0.50 + 0.0005) * select(1.0, 1.0 - 0.75 * smoothstep(0.04, 0.30, dir.y), z >= 1.0); /* the open sky has its own haze; more would bleach the Hollow Sun */ var last = 0.0;
   for (var i = 0; i < N; i++) {
     let f = (f32(i) + IG) / f32(N); let s = len * f * f; let ds = max(s - last, 0.0); last = s; let q = F.eye.xyz + dir * s; let y = q.y - F.player.y;
     // Mist lies low and drifts in banks.

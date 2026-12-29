@@ -1,7 +1,7 @@
 // Every pass of a frame. The simulation hands over sorted instance bins; nothing here loops over foes.
 import { mul, perspective, ortho, look, invert, planes, norm, clamp } from './math.js'
 export const TINTS = [[1.0, 0.20, 0.025], [0.30, 0.72, 1.0], [0.55, 0.62, 1.0], [0.56, 0.18, 1.0], [0.38, 0.95, 0.16], [1.0, 0.82, 0.42], [1.0, 0.60, 0.22], [0.22, 0.95, 0.80], [1.0, 0.07, 0.05], [1.0, 0.68, 0.14], [1.0, 0.96, 0.90], [0.35, 1.0, 0.45], [0.30, 0.95, 0.62], [0.42, 0.38, 0.35]]
-const HDR = 'rgba16float', U = GPUBufferUsage, T = GPUTextureUsage, PARTS = 49152, SPLAT = 72, FAR = 2600, BINS = 294, PROPS = 59 * 3, FRAME = 192, DEPTH = 'depth16unorm'
+const HDR = 'rgba16float', U = GPUBufferUsage, T = GPUTextureUsage, PARTS = 49152, SPLAT = 72, FAR = 2600, BINS = 294, PROPS = 59 * 3, FRAME = 192, DEPTH = 'depth16unorm', FADES = 1500, SWITCH = [9, 26]
 // scale: of the screen's pixels. lod: how far detail reaches. grass: how far blades reach, blades: per 4 m patch up close.
 // shadow, far: half width in metres of the two sun maps. clouds: steps through them.
 export const QUALITY = {
@@ -30,7 +30,7 @@ export class Renderer {
     { const most = Math.max(...Object.values(QUALITY).map((q) => q.blades)), g = []; this.bladeAt = {}; for (const [n, tri] of [[7, [0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6]], [5, [0, 1, 2, 2, 1, 3, 2, 3, 4]], [3, [0, 1, 2]]]) { this.bladeAt[n] = [g.length, tri.length]; for (let b = 0; b < most; b++) for (const c of tri) g.push(b * n + c) } this.gib = up(new Uint16Array(g), U.INDEX) }
     this.wind = Math.floor((meshes.names ?? []).findIndex((n) => n.startsWith('funnel')) / 3)
     const vbuf = (n) => d.createBuffer({ size: n, usage: U.VERTEX | U.COPY_DST })
-    this.inst = vbuf(60000 * 48); this.ghostB = vbuf(400 * 48); this.lawnB = vbuf(4096 * 16); this.tiles = vbuf(16 * 2048); this.dec = vbuf(480 * 32); this.arcB = vbuf(4000 * 48); this.lightB = vbuf(2000 * 24); this.part = vbuf(PARTS * 48); this.digB = vbuf(4096 * 32)
+    this.inst = vbuf(60000 * 48); this.ghostB = vbuf(400 * 48); this.fadeB = vbuf(FADES * 48); this.lawnB = vbuf(4096 * 16); this.tiles = vbuf(16 * 2048); this.dec = vbuf(480 * 32); this.arcB = vbuf(4000 * 48); this.lightB = vbuf(2000 * 24); this.part = vbuf(PARTS * 48); this.digB = vbuf(4096 * 32)
     this.partCpu = new Float32Array(PARTS * 12).fill(-1e9); d.queue.writeBuffer(this.part, 0, this.partCpu); this.partAt = 0; this.partLast = 0; this.dirty = []
     this.ub = d.createBuffer({ size: FRAME * 4, usage: U.UNIFORM | U.COPY_DST }); this.F = new Float32Array(FRAME); TINTS.forEach((t, i) => this.F.set([...t, 1], 100 + i * 4))
     const tex = (f, u = T.TEXTURE_BINDING | T.COPY_DST) => d.createTexture({ size: [512, 512], format: f, usage: u })
@@ -97,7 +97,7 @@ export class Renderer {
     const mm = this.mod('common', 'light', 'mesh')
     const tm = this.mod('common', 'light', 'terrain'), sm = this.mod('common', 'light', 'sky')
     this.P = {
-      terrain: mk(tm, [v4(1, 16)], { cull: 'back' }), mesh: mk(mm, geo), grass: mk(this.mod('common', 'light', 'grass'), [v4(1, 16)]), sky: mk(sm, [], { depth: ds(false, 'less-equal') }),
+      terrain: mk(tm, [v4(1, 16)], { cull: 'back' }), mesh: mk(mm, geo), grass: mk(this.mod('common', 'light', 'grass'), [v4(1, 16)]), sky: mk(sm, [], { depth: ds(false, 'less-equal') }), ...(this.q.msaa > 1 ? { out: mk(mm, geo, { fs: 'fsOut' }), in: mk(mm, geo, { fs: 'fsIn' }) } : {}),
       water: mk(deep('water'), [], over), decal: mk(deep('decal'), [v4(2, 32)], { ...over, blend: pre }), part: mk(deep('particle'), [v4(3, 48)], { ...over, blend: pre }), arc: mk(deep('arc'), [v4(3, 48)], { ...over, blend: add }),
     }
     const see = { layout: L, many: one }, ghost = { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } }
@@ -188,6 +188,26 @@ export class Renderer {
     if (this.wind >= 0) for (let b = this.wind * 3; b < this.wind * 3 + 3; b++) { const first = bins[b * 2], n = Math.min(bins[b * 2 + 1], 400 - at); if (n < 1) continue; for (let k = 0; k < n; k++) { const o = (first + k) * 12; G.set(I.subarray(o, o + 12), (at + k) * 12); I[o + 4] = 0 } runs.push([b, at, n]); at += n }
     return { data: G, n: at, runs }
   }
+  /** Whatever is about to change its level of detail leaves the solid lists and is drawn as both models at once, sharing each
+   *  pixel's samples. The simulation switches at a fixed distance per metre of height; the height it goes by is learnt from
+   *  the nearest thing seen past a switch. Distant bins, where most of the horde is, are only looked at now and then. */
+  selectFades(I, bins, eye, k) {
+    const G = this.fadeC ??= new Float32Array(FADES * 12), tall = this.tallC ??= new Float32Array(BINS / 3).fill(1e9), runs = []; let at = 0
+    for (let m = 0; m < BINS / 3; m++) { if (m >= 34 && m < 59) continue
+      for (let l = 0; l < 3; l++) {
+        if (l === 2 && this.fc % 16) continue
+        const b = m * 3 + l, first = bins[b * 2], n = bins[b * 2 + 1], start = at
+        for (let j = 0; j < n; j++) {
+          const o = (first + j) * 12, s = I[o + 4]; if (!s) continue
+          const d = Math.hypot(I[o] - eye[0], I[o + 1] - eye[1], I[o + 2] - eye[2]) / (s * k); if (l && d < tall[m] * SWITCH[l - 1]) tall[m] = d / SWITCH[l - 1]
+          if (l === 2) continue; const u = (d / (tall[m] * SWITCH[l]) - 0.86) / 0.14; if (u <= 0 || at >= FADES) continue
+          G.set(I.subarray(o, o + 12), at * 12); G[at * 12 + 8] = Math.round(I[o + 8]) + 16 * Math.min(3, 1 + Math.floor(u * 3)); I[o + 4] = 0; at++
+        }
+        if (at > start) runs.push([b, start, at - start])
+      }
+    }
+    return { data: G, n: at, runs }
+  }
   /** Turn burst records from the simulation into particles. */
   spawn(b, clock, share = this.q.share) {
     const P = this.partCpu, start = this.partAt; let n = 0
@@ -235,7 +255,7 @@ export class Renderer {
       const M = this.F2; M.set(F); for (let c = 0; c < 4; c++) M[4 + c] = -F[4 + c]; for (let c = 0; c < 4; c++) M[16 + c * 4 + 1] = -F[16 + c * 4 + 1]; M[49] = -F[49]; M[159] = 1; q.writeBuffer(this.vub, 0, M)
     }
     q.writeBuffer(this.pu, 0, new Float32Array([env.exposure, env.bloom ?? 0.11, env.dread, env.hurt, ...env.grade, env.sat, clock, asp, env.eclipse, env.low_hp, ...this.pupil(player, dt), 0, 0]))
-    const n = sim.draw([...pl, ...view.eye, this.q.lod * (0.9 / view.fov), S, player[0], player[2], this.q.crowd]); const I = sim.f32(sim.inst), bins = sim.u32(sim.bins).slice(), gh = env.solid ? { n: 0, runs: [] } : this.selectGhosts(I, bins, view.eye, player); q.writeBuffer(this.inst, 0, I, 0, n * 12); if (gh.n) q.writeBuffer(this.ghostB, 0, gh.data, 0, gh.n * 12)
+    const n = sim.draw([...pl, ...view.eye, this.q.lod * (0.9 / view.fov), S, player[0], player[2], this.q.crowd]); const I = sim.f32(sim.inst), bins = sim.u32(sim.bins).slice(), gh = env.solid ? { n: 0, runs: [] } : this.selectGhosts(I, bins, view.eye, player); const fd = this.q.msaa > 1 && !env.solid ? this.selectFades(I, bins, view.eye, this.q.lod * (0.9 / view.fov)) : { n: 0, runs: [] }; if (fd.n) q.writeBuffer(this.fadeB, 0, fd.data, 0, fd.n * 12); q.writeBuffer(this.inst, 0, I, 0, n * 12); if (gh.n) q.writeBuffer(this.ghostB, 0, gh.data, 0, gh.n * 12)
     const lawn = this.selectLawn(pl, view.eye); if (lawn.data.length) q.writeBuffer(this.lawnB, 0, lawn.data)
     const tl = this.selectTiles(pl, view.eye, player[1]); q.writeBuffer(this.tiles, 0, tl)
     const dec = sim.decals().slice(); q.writeBuffer(this.dec, 0, dec)
@@ -263,6 +283,7 @@ export class Renderer {
       const p = e.beginRenderPass({ colorAttachments: [{ view: (this.ms ?? this.hdr).createView(), resolveTarget: this.ms ? this.hdr.createView() : undefined, loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: this.ms ? 'discard' : 'store' }], depthStencilAttachment: { view: this.dep.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' }, ...ts(2, 3) })
       p.setBindGroup(0, this.b0); p.setBindGroup(1, this.b1)
       p.setPipeline(this.P.mesh); meshes(p, 0)
+      if (fd.n) { p.setVertexBuffer(1, this.fadeB); for (const [pipe, on] of [[this.P.out, 0], [this.P.in, 1]]) { p.setPipeline(pipe); for (const [b, at, c] of fd.runs) put(p, b + on, c, at) } }
       p.setPipeline(this.P.terrain); p.setVertexBuffer(0, this.tiles); p.setIndexBuffer(this.tib, 'uint16'); p.drawIndexed(6144, tl.length / 4); tris += tl.length / 4 * 2048
       if (lawn.runs.length) { p.setPipeline(this.P.grass); p.setVertexBuffer(0, this.lawnB); p.setIndexBuffer(this.gib, 'uint16'); for (const [v, c, at, from] of lawn.runs) { p.drawIndexed(v, c, from, 0, at); draws++; tris += v * c / 3 } }
       p.setPipeline(this.P.sky); p.draw(3)

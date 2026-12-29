@@ -83,7 +83,7 @@ fn surf(p: vec3f, n: vec3f, alb: vec3f) -> Surf { return Surf(p, n, alb, vec3f(0
 fn lightUp(S: Surf) -> vec3f {
   let v = normalize(F.eye.xyz - S.p); let s = F.sun.xyz; let n = S.n; let nv = max(dot(n, v), 0.02); let l = dot(n, s);
   var sh = sunlight(S.p, S.g); let up = n.y * 0.5 + 0.5;
-  if (S.p.y < 0.0) { let deep = clamp(-S.p.y * 0.8, 0.0, 1.0); sh *= mix(1.0, 0.45 + 3.2 * caustics(S.p), deep * exp(S.p.y * 0.14)); }
+  if (S.p.y < 0.0) { let deep = clamp(-S.p.y * 0.8, 0.0, 1.0); sh *= mix(1.0, 0.42 + 5.2 * caustics(S.p), deep * exp(S.p.y * 0.14)); }
   // Light that enters flesh, wax and leaves comes out redder and further round the corner.
   let bleed = S.sss * vec3f(0.62, 0.26, 0.16) + 0.04; let soft = clamp((vec3f(l) + bleed) / (1.0 + bleed), vec3f(0), vec3f(1));
   let ramp = mix(soft, smoothstep(vec3f(0.0), vec3f(0.85), soft), 0.45) * sh;

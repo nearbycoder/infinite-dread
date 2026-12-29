@@ -37,7 +37,7 @@ fn cover(h0: f32, h1: f32, w: f32) -> f32 { return smoothstep(-0.10, 0.10, w * 1
   if (veg > 0.04) { G = lay(G, duo(xz, dx.xz, dy.xz, 0.40, 12, 0.0), clamp(veg * 1.6 - 0.1, 0.0, 1.0)); if (F.misc.z < 0.5) { G.tilt *= 1.0 - 0.6 * lawn; } }
   alb = mix(alb, field * select(0.86, 0.50 + 0.34 * dab, F.misc.z < 0.5), lawn);
   if (W.a.y > 0.02) { // the Hollowwood: years of leaves
-    let q = duo(xz, dx.xz, dy.xz, 0.45, 18, 0.0); let w = W.a.y * smoothstep(0.35, 0.62, broad + (1.0 - lawn) * 0.12); let m = cover(G.h, q.w, w); G = lay(G, q, w);
+    let q = duo(xz, dx.xz, dy.xz, 0.45, 18, 0.0); let w = W.a.y * smoothstep(0.35, 0.62, broad + (1.0 - lawn) * 0.12) * (1.0 - 0.80 * lawn); let m = cover(G.h, q.w, w); G = lay(G, q, w);
     let leaf = mix(vec3f(0.055, 0.030, 0.012), vec3f(0.125, 0.062, 0.018), hash2(floor(xz * 3.1))); alb = mix(alb, leaf * (0.5 + 1.1 * q.w), m * 0.8);
   }
   if (W.a.z > 0.02) { // the Wastes: dunes, and hard cracked flats between them

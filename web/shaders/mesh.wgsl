@@ -124,6 +124,12 @@ fn dress(v: V, ff: bool) -> vec3f {
   let edge = 1.0 - max(dot(normalize(v.n) * select(-1.0, 1.0, ff), normalize(F.eye.xyz - v.p)), 0.0); // outlines stay, so you still know what it is
   let c = dress(q, ff); return vec4f(c, mix(1.0, max(clear, 0.13 + 0.30 * edge * edge * edge), way) * BODY);
 }
+/// Handing over from one level of detail to the next. A pixel holds four samples, so the coming model takes one, then two,
+/// then three of them: a true blend, in order with everything around it, and no dots. The step rides on the tint number.
+struct Part { @location(0) c: vec4f, @builtin(sample_mask) m: u32 }
+fn part(v: V, ff: bool, coming: bool) -> Part { let code = u32(v.fx.x + 0.5); var q = v; q.fx.x = f32(code & 15u); let stay = 15u >> (code >> 4u); return Part(vec4f(dress(q, ff), 1.0), select(stay, 15u & ~stay, coming)); }
+@fragment fn fsOut(v: V, @builtin(front_facing) ff: bool) -> Part { return part(v, ff, false); }
+@fragment fn fsIn(v: V, @builtin(front_facing) ff: bool) -> Part { return part(v, ff, true); }
 @fragment fn fsNone() -> @location(0) vec4f { return vec4f(0.0); }
 @fragment fn fsPlain(v: V) -> @location(0) vec4f {
   if (v.p.y < 0.02) { discard; }
