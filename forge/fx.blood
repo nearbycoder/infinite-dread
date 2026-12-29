@@ -1,101 +1,460 @@
-/// Projectiles, summons and pickups.
+/// Projectiles, summons and pickups. Hundreds fly at once, so each is a few dozen flat facets.
+///
+/// Anything drawn at full tint has no colour of its own: the shader wraps it in its school's colour
+/// and reads two things from the clay instead. `glow` is heat (1 is the white-hot heart, 0 the dark
+/// crystal shell) and paint is how much light the shell gives back. So every one of these is a hot
+/// core showing through gaps in a dark shell, and heat fades towards the back to say which way it flies.
+/// They fly along +Z.
 namespace forge
 
-pub fn orb(mut k: Kit) { k.lit(0xffffff, 1.0); k.ball(v(0.0, 0.0, 0.0), 0.5, 0.5, 0.5, true) }
-pub fn shard(mut k: Kit) { k.lit(0xffffff, 0.8); k.limb(v(0.0, 0.0, 0.0), v(0.0, 0.0, 0.9), 0.2, 0.0, 5); k.limb(v(0.0, 0.0, 0.0), v(0.0, 0.0, -0.5), 0.2, 0.0, 5) }
-pub fn glaive(mut k: Kit) {
-    k.on(SPIN, v(0.0, 0.0, 0.0))
-    k.lit(0xffffff, 0.75)
-    for i in 0..3 {
-        let a = i.to_f32() * 2.0944
-        let p: bloodshot.V3 = v(std.f32.cos(a), 0.0, std.f32.sin(a))
-        let q: bloodshot.V3 = v(-p.z, 0.0, p.x)
-        k.fin([v(q.x * 0.12, 0.06, q.z * 0.12), v(p.x * 0.6 + q.x * 0.26, 0.02, p.z * 0.6 + q.z * 0.26), v(p.x + q.x * 0.02, 0.0, p.z + q.z * 0.02), v(p.x * 0.5 - q.x * 0.1, 0.02, p.z * 0.5 - q.z * 0.1), v(-q.x * 0.12, 0.06, -q.z * 0.12)])
+/// One flat facet with its own heat at every corner.
+priv fn Kit.facet(mut k: Kit, a: bloodshot.V3, b: bloodshot.V3, c: bloodshot.V3, ha: f32, hb: f32, hc: f32) {
+    let n = b.sub(a).cross(c.sub(a))
+    if n.length() < 0.0000001 { return }
+    let o = k.m.positions.len()
+    for q in 0..3 {
+        let p = if q == 0 { a } else if q == 1 { b } else { c }
+        k.m.vertex(p, n.unit(), 0.0, 0.0)
+        k.col.push(k.paint.x)
+        k.col.push(k.paint.y)
+        k.col.push(k.paint.z)
+        k.col.push(if q == 0 { ha } else if q == 1 { hb } else { hc })
+        k.rig.push(k.part)
+        k.rig.push(k.pivot.x)
+        k.rig.push(k.pivot.y)
+        k.rig.push(k.pivot.z)
+        k.mats.push(k.mat)
+    }
+    k.m.triangle(o, o + 1, o + 2)
+}
+/// Two facets: a, b, c, d in order round the edge.
+priv fn Kit.pane(mut k: Kit, a: bloodshot.V3, b: bloodshot.V3, c: bloodshot.V3, d: bloodshot.V3, ha: f32, hb: f32, hc: f32, hd: f32) {
+    k.facet(a, b, c, ha, hb, hc)
+    k.facet(a, c, d, ha, hc, hd)
+}
+/// A cut stone from `a` to `b`, widest (`r`) at `at` of the way along, with heat at start, girdle and end.
+priv fn Kit.cut(mut k: Kit, a: bloodshot.V3, b: bloodshot.V3, r: f32, at: f32, sides: u64, h0: f32, h1: f32, h2: f32) {
+    let up = b.sub(a).unit()
+    let x = (if std.f32.abs(up.y) > 0.9 { v(1.0, 0.0, 0.0) } else { v(0.0, 1.0, 0.0) }).cross(up).unit()
+    let y = up.cross(x)
+    let m = mixv(a, b, at)
+    for i in 0..sides {
+        let p = i.to_f32() * 6.28318 / sides.to_f32()
+        let q = (i + 1).to_f32() * 6.28318 / sides.to_f32()
+        let u = m.add(x.mul(std.f32.cos(p) * r)).add(y.mul(std.f32.sin(p) * r))
+        let w = m.add(x.mul(std.f32.cos(q) * r)).add(y.mul(std.f32.sin(q) * r))
+        if at > 0.0 { k.facet(a, w, u, h0, h1, h1) }
+        k.facet(u, w, b, h1, h1, h2)
     }
 }
-pub fn wisp(mut k: Kit) {
-    k.lit(0xffffff, 0.9)
-    k.ball(v(0.0, 0.0, 0.0), 0.34, 0.36, 0.36, true)
-    k.spike(v(0.0, 0.0, -0.1), v(0.0, 0.1, -1.1), 0.3)
-    k.ink(0x05030a)
-    k.ball(v(-0.13, 0.04, 0.29), 0.08, 0.1, 0.06)
-    k.ball(v(0.13, 0.04, 0.29), 0.08, 0.1, 0.06)
-}
-pub fn saw(mut k: Kit) {
-    k.on(SPIN, v(0.0, 0.0, 0.0))
-    k.ink(0xb9bec6)
-    k.barrel(v(0.0, -0.05, 0.0), 0.1, 0.7, 0.7, 1.0, 14)
-    k.lit(0xffffff, 0.7)
-    for i in 0..10 { let a = i.to_f32() * 0.6283; k.fin([v(std.f32.cos(a) * 0.66, 0.0, std.f32.sin(a) * 0.66), v(std.f32.cos(a + 0.12) * 1.0, 0.0, std.f32.sin(a + 0.12) * 1.0), v(std.f32.cos(a + 0.45) * 0.66, 0.0, std.f32.sin(a + 0.45) * 0.66)]) }
-}
-pub fn star(mut k: Kit) {
-    k.on(SPIN, v(0.0, 0.0, 0.0))
-    k.lit(0xffffff, 1.0)
-    for i in 0..5 { let a = i.to_f32() * 1.2566; k.limb(v(0.0, 0.0, 0.0), v(std.f32.cos(a) * 0.8, std.f32.sin(a) * 0.8, 0.0), 0.24, 0.0, 4) }
-}
-pub fn hornet(mut k: Kit) {
-    k.lit(0xffffff, 0.7)
-    k.ball(v(0.0, 0.0, 0.0), 0.14, 0.14, 0.3)
-    k.spike(v(0.0, 0.0, -0.2), v(0.0, -0.04, -0.6), 0.09)
-    k.on(WING_L, v(-0.05, 0.1, 0.0))
-    k.fin([v(-0.05, 0.1, 0.1), v(-0.5, 0.3, 0.05), v(-0.45, 0.25, -0.2)])
-    k.on(WING_R, v(0.05, 0.1, 0.0))
-    k.fin([v(0.05, 0.1, 0.1), v(0.5, 0.3, 0.05), v(0.45, 0.25, -0.2)])
-}
-pub fn meteor(mut k: Kit) { k.lit(0xffffff, 0.45); k.rock(v(0.0, 0.0, 0.0), 0.9, 0.9, 0.9, 0.55); k.lit(0xffffff, 1.0); k.rock(v(0.0, -0.1, 0.0), 0.8, 0.8, 0.8, 0.7) }
-pub fn crescent(mut k: Kit) {
-    k.lit(0xffffff, 0.95)
-    let n: u64 = 10
-    for i in 0..n {
-        let a = -1.25 + 2.5 * i.to_f32() / n.to_f32()
-        let b = -1.25 + 2.5 * (i + 1).to_f32() / n.to_f32()
-        let ra = 0.45 * std.f32.cos(a * 1.2)
-        let rb = 0.45 * std.f32.cos(b * 1.2)
-        k.fin([v(std.f32.sin(a), 0.0, std.f32.cos(a) - 0.6), v(std.f32.sin(b), 0.0, std.f32.cos(b) - 0.6), v(std.f32.sin(b) * (1.0 - rb), 0.1, std.f32.cos(b) * (1.0 - rb) - 0.6), v(std.f32.sin(a) * (1.0 - ra), 0.1, std.f32.cos(a) * (1.0 - ra) - 0.6)])
-    }
-}
-pub fn sword_fx(mut k: Kit) { k.lit(0xffffff, 0.7); k.fin([v(-0.1, 0.0, -0.3), v(-0.09, 0.0, 0.8), v(0.0, 0.0, 1.15), v(0.09, 0.0, 0.8), v(0.1, 0.0, -0.3)]); k.ink(0x8a7a5a); k.block(v(0.0, 0.0, -0.32), 0.5, 0.07, 0.08); k.limb(v(0.0, 0.0, -0.35), v(0.0, 0.0, -0.7), 0.04, 0.04, 5) }
-pub fn drone(mut k: Kit) {
-    k.on(FLOAT, v(0.0, 0.0, 0.0))
-    k.ink(0xa88a55)
-    k.ball(v(0.0, 0.0, 0.0), 0.3, 0.22, 0.34, true)
-    k.lit(0x7fe8ff, 1.0)
-    k.ball(v(0.0, 0.0, 0.28), 0.12, 0.1, 0.08)
-    k.ink(0x3a332a)
-    k.limb(v(0.0, 0.2, 0.0), v(0.0, 0.42, 0.0), 0.04, 0.04, 5)
-    k.on(SPIN, v(0.0, 0.42, 0.0))
-    k.ink(0xd8c79a)
-    k.block(v(0.0, 0.44, 0.0), 1.1, 0.03, 0.1)
-    k.block(v(0.0, 0.44, 0.0), 0.1, 0.03, 1.1)
-}
-pub fn turret(mut k: Kit) {
-    k.ink(0x5a4a34)
-    for i in 0..3 { let a = i.to_f32() * 2.0944; k.limb(v(0.0, 0.7, 0.0), v(std.f32.cos(a) * 0.6, 0.0, std.f32.sin(a) * 0.6), 0.07, 0.05, 5) }
-    k.ink(0xa88a55)
-    k.barrel(v(0.0, 0.65, 0.0), 0.4, 0.3, 0.24, 1.0, 9)
-    k.ink(0x4a4a50)
-    k.limb(v(-0.12, 0.92, 0.1), v(-0.12, 0.96, 0.85), 0.07, 0.07, 6)
-    k.limb(v(0.12, 0.92, 0.1), v(0.12, 0.96, 0.85), 0.07, 0.07, 6)
-    k.lit(0xffb03a, 1.0)
-    k.ball(v(0.0, 1.1, 0.0), 0.11, 0.11, 0.11)
-}
-pub fn gem(mut k: Kit) { k.on(SPIN, v(0.0, 0.3, 0.0)); k.lit(0xffffff, 0.7); k.limb(v(0.0, 0.3, 0.0), v(0.0, 0.62, 0.0), 0.17, 0.0, 6); k.limb(v(0.0, 0.3, 0.0), v(0.0, 0.0, 0.0), 0.17, 0.0, 6) }
-pub fn coin(mut k: Kit) { k.on(SPIN, v(0.0, 0.3, 0.0)); k.lit(0xffffff, 0.5); k.m.push_mesh(bloodshot.Mesh3D.cylinder(0.24, 0.06, k.sides(10), true), rot(v(0.0, 0.3, 0.0), 1.5708, 0.0, 0.0)); k.seal() }
-pub fn heart(mut k: Kit) { k.on(SPIN, v(0.0, 0.4, 0.0)); k.lit(0xffffff, 0.8); k.ball(v(-0.12, 0.5, 0.0), 0.16, 0.16, 0.12); k.ball(v(0.12, 0.5, 0.0), 0.16, 0.16, 0.12); k.limb(v(0.0, 0.46, 0.0), v(0.0, 0.12, 0.0), 0.24, 0.0, 6) }
-pub fn magnet(mut k: Kit) { k.on(SPIN, v(0.0, 0.5, 0.0)); k.lit(0xffffff, 0.8); k.hoop(rot(v(0.0, 0.5, 0.0), 1.5708, 0.0, 0.0), 0.3, 0.09, 12); k.ball(v(0.0, 0.5, 0.0), 0.12, 0.12, 0.12) }
-/// Open funnel for tornadoes; the shader scrolls it.
-pub fn funnel(mut k: Kit) {
-    k.on(SPIN, v(0.0, 0.0, 0.0))
-    k.lit(0xffffff, 1.0)
-    for j in 0..3 {
-        for i in 0..8 {
-            let a = i.to_f32() * 0.785 + j.to_f32() * 0.4
-            let b = a + 0.62
-            let y0 = j.to_f32() * 1.5
-            let y1 = y0 + 1.35
-            let r0 = 0.25 + y0 * 0.32
-            let r1 = 0.25 + y1 * 0.34
-            k.fin([v(std.f32.cos(a) * r0, y0, std.f32.sin(a) * r0), v(std.f32.cos(b) * r0, y0 + 0.2, std.f32.sin(b) * r0), v(std.f32.cos(b + 0.4) * r1, y1, std.f32.sin(b + 0.4) * r1), v(std.f32.cos(a + 0.4) * r1, y1 - 0.2, std.f32.sin(a + 0.4) * r1)])
+/// A faceted ball.
+priv fn Kit.globe(mut k: Kit, r: f32, sides: u64, rows: u64, heat: f32) {
+    for j in 0..rows {
+        for i in 0..sides {
+            let q: [bloodshot.V3; 4] = [ball_at(i, j, sides, rows), ball_at(i + 1, j, sides, rows), ball_at(i + 1, j + 1, sides, rows), ball_at(i, j + 1, sides, rows)]
+            if j > 0 { k.facet(q[0].mul(r), q[1].mul(r), q[2].mul(r), heat, heat, heat) }
+            if j + 1 < rows { k.facet(q[0].mul(r), q[2].mul(r), q[3].mul(r), heat, heat, heat) }
         }
     }
+}
+priv fn ball_at(i: u64, j: u64, sides: u64, rows: u64) -> bloodshot.V3 {
+    let a = i.to_f32() * 6.28318 / sides.to_f32()
+    let e = j.to_f32() * 3.14159 / rows.to_f32()
+    v(std.f32.cos(a) * std.f32.sin(e), std.f32.cos(e), std.f32.sin(a) * std.f32.sin(e))
+}
+/// A dark facet of shell: lit as crystal, `amount` of the light given back.
+priv fn Kit.shell(mut k: Kit, amount: f32) { k.paint = v(amount, amount, amount); k.mat = GLASS }
+
+/// A cage of eight dark plates and six thorns round a burning heart.
+pub fn orb(mut k: Kit) {
+    k.shell(0.75)
+    // Round, because black holes are drawn with this too (see `place` in mesh.wgsl).
+    k.globe(0.30, k.by(12, 7, 5), k.by(7, 4, 2), 1.0)
+    for i in 0..8 {
+        let o = v(side(i), side(i / 2), side(i / 4))
+        let c = o.mul(0.57735)
+        let e: [bloodshot.V3; 3] = [mixv(c, v(o.x, 0.0, 0.0), 0.64).unit().mul(0.50), mixv(c, v(0.0, o.y, 0.0), 0.64).unit().mul(0.50), mixv(c, v(0.0, 0.0, o.z), 0.64).unit().mul(0.50)]
+        if k.mid() { for j in 0..3 { k.facet(c.mul(0.60), e[j], e[(j + 1) % 3], 0.0, 0.34, 0.34) } } else { k.facet(e[0], e[1], e[2], 0.02, 0.10, 0.10) }
+    }
+    for i in 0..6 {
+        let s = side(i)
+        let d = if i / 2 == 0 { v(0.0, 0.0, s) } else if i / 2 == 1 { v(s, 0.0, 0.0) } else { v(0.0, s, 0.0) }
+        if k.mid() || i < 4 { k.cut(d.mul(0.30), d.mul(if i == 1 { 1.0 } else { 0.78 }), 0.085, 0.0, 3, 0.9, 0.85, 0.10) }
+    }
+}
+/// A needle of light held between three blades of dark crystal.
+pub fn shard(mut k: Kit) {
+    k.shell(0.8)
+    k.cut(v(0.0, 0.0, -0.45), v(0.0, 0.0, 1.0), 0.095, 0.55, k.by(5, 4, 3), 0.55, 0.9, 1.0)
+    let n = k.by(4, 3, 3)
+    for i in 0..n {
+        let a = i.to_f32() * 6.28318 / n.to_f32() + 0.5
+        let o = v(std.f32.cos(a), std.f32.sin(a), 0.0)
+        let t = v(-o.y, o.x, 0.0).mul(0.050)
+        let root = o.mul(0.060).add(v(0.0, 0.0, -0.30))
+        let out = o.mul(0.255).add(v(0.0, 0.0, -0.06))
+        let tip = o.mul(0.075).add(v(0.0, 0.0, 0.70))
+        let low = o.mul(0.085).add(v(0.0, 0.0, 0.10))
+        for s in [1.0f32, -1.0] {
+            if !k.mid() && s < 0.0 { continue }
+            k.facet(root, out, low.add(t.mul(s)), 0.40, 0.0, 0.55)
+            k.facet(low.add(t.mul(s)), out, tip, 0.55, 0.0, 0.70)
+        }
+        // What it leaves behind it.
+        k.facet(o.mul(0.10).add(t).add(v(0.0, 0.0, -0.30)), o.mul(0.10).sub(t).add(v(0.0, 0.0, -0.30)), o.mul(0.045).add(v(0.0, 0.0, -1.15 - 0.15 * side(i))), 0.75, 0.75, 0.0)
+    }
+}
+/// Three hooked blades, white along the cutting edge.
+pub fn glaive(mut k: Kit) {
+    k.on(SPIN, v(0.0, 0.0, 0.0))
+    k.shell(0.85)
+    k.cut(v(0.0, -0.12, 0.0), v(0.0, 0.20, 0.0), 0.17, 0.4, k.by(6, 5, 4), 0.8, 0.55, 1.0)
+    let n = k.by(7, 4, 2)
+    for i in 0..3 {
+        let a = i.to_f32() * 2.0944
+        for j in 0..n {
+            let t0 = j.to_f32() / n.to_f32()
+            let t1 = (j + 1).to_f32() / n.to_f32()
+            let edge: [bloodshot.V3; 2] = [glaive_at(a, t0, 0.0), glaive_at(a, t1, 0.0)]
+            let spine: [bloodshot.V3; 2] = [glaive_at(a, t0, 0.42), glaive_at(a, t1, 0.42)]
+            let back: [bloodshot.V3; 2] = [glaive_at(a, t0, 1.0), glaive_at(a, t1, 1.0)]
+            k.pane(edge[0], edge[1], spine[1], spine[0], 0.95, 1.0, 0.18, 0.18)
+            k.pane(spine[0], spine[1], back[1], back[0], 0.0, 0.0, 0.30 * (1.0 - t1), 0.30 * (1.0 - t0))
+        }
+    }
+}
+/// `t` hub to point, `q` cutting edge to back.
+priv fn glaive_at(a: f32, t: f32, q: f32) -> bloodshot.V3 {
+    let thick = (1.0 - t) * (0.25 + 0.75 * t) * 2.4
+    let r = 0.14 + 0.88 * t - 0.10 * q * thick
+    let d = a + 1.15 * t * t + q * thick * 0.62
+    v(std.f32.cos(d) * r, 0.085 * (1.0 - (q - 0.42) * (q - 0.42) * 4.0) * (1.0 - t), std.f32.sin(d) * r)
+}
+/// A small angry ghost: hot mask, black eyes, and rags of itself streaming behind.
+pub fn wisp(mut k: Kit) {
+    k.shell(0.9)
+    k.cut(v(0.0, 0.02, 0.40), v(0.0, 0.05, -0.55), 0.330, 0.32, k.by(8, 6, 5), 0.80, 0.70, 0.35)
+    let n = k.by(7, 5, 3)
+    let m = k.by(4, 2, 1)
+    for i in 0..n {
+        let a = i.to_f32() * 6.28318 / n.to_f32() + 0.3
+        let long = 0.85 + 0.30 * std.f32.sin(i.to_f32() * 2.4)
+        for j in 0..m {
+            let t0 = j.to_f32() / m.to_f32()
+            let t1 = (j + 1).to_f32() / m.to_f32()
+            k.pane(rag(a, t0, -1.0, long), rag(a, t0, 1.0, long), rag(a, t1, 1.0, long), rag(a, t1, -1.0, long), 0.55 * (1.0 - t0), 0.12, 0.05, 0.55 * (1.0 - t1))
+        }
+    }
+    k.shell(0.0)
+    for i in 0..2 {
+        let s = side(i)
+        k.pane(v(s * 0.055, 0.020, 0.372), v(s * 0.150, -0.015, 0.325), v(s * 0.185, 0.105, 0.290), v(s * 0.085, 0.070, 0.352), 0.0, 0.0, 0.0, 0.0)
+    }
+    if k.mid() { k.facet(v(-0.060, -0.105, 0.340), v(0.0, -0.190, 0.300), v(0.060, -0.105, 0.340), 0.0, 0.0, 0.0) }
+}
+priv fn rag(a: f32, t: f32, q: f32, long: f32) -> bloodshot.V3 {
+    let r = 0.345 + 0.05 * std.f32.sin(t * 3.14) - 0.20 * t
+    let d = a + 0.9 * t + q * 0.34 * (1.0 - t)
+    v(std.f32.cos(d) * r, 0.03 + std.f32.sin(d) * r + 0.10 * t * t, 0.16 - 1.35 * long * t)
+}
+/// A ring of hooked teeth with nothing in the middle but heat.
+pub fn saw(mut k: Kit) {
+    k.on(SPIN, v(0.0, 0.0, 0.0))
+    k.shell(0.85)
+    let n = k.by(12, 9, 6)
+    for i in 0..n {
+        let a = i.to_f32() * 6.28318 / n.to_f32()
+        let b = (i + 1).to_f32() * 6.28318 / n.to_f32()
+        let at = v(std.f32.cos(a), 0.0, std.f32.sin(a))
+        let bt = v(std.f32.cos(b), 0.0, std.f32.sin(b))
+        let up = v(0.0, 0.075, 0.0)
+        // The hoop: bevelled, molten on its inner lip.
+        k.pane(at.mul(0.38), bt.mul(0.38), bt.mul(0.50).add(up), at.mul(0.50).add(up), 0.95, 0.95, 0.05, 0.05)
+        k.pane(at.mul(0.50).add(up), bt.mul(0.50).add(up), bt.mul(0.68), at.mul(0.68), 0.0, 0.0, 0.15, 0.15)
+        if k.mid() { k.pane(bt.mul(0.38), at.mul(0.38), at.mul(0.68).sub(up.mul(0.4)), bt.mul(0.68).sub(up.mul(0.4)), 0.9, 0.9, 0.1, 0.1) }
+        let c = a + (b - a) * 1.55
+        let tip = v(std.f32.cos(c), 0.0, std.f32.sin(c))
+        k.facet(at.mul(0.66), bt.mul(0.67), tip.mul(1.0), 0.10, 0.45, 1.0)
+        if k.fine() { k.facet(at.mul(0.60).add(up.mul(0.6)), tip.mul(0.98), at.mul(0.70), 0.0, 1.0, 0.7) }
+    }
+    if k.mid() { for i in 0..3 { let a = i.to_f32() * 2.0944; let o = v(std.f32.cos(a), 0.0, std.f32.sin(a)); let t = v(-o.z, 0.0, o.x).mul(0.055); k.pane(o.mul(0.08).add(t), o.mul(0.42).add(t.mul(0.5)), o.mul(0.42).sub(t.mul(0.5)), o.mul(0.08).sub(t), 0.9, 0.2, 0.2, 0.9) } }
+    k.cut(v(0.0, -0.13, 0.0), v(0.0, 0.17, 0.0), 0.14, 0.45, k.by(6, 5, 4), 1.0, 0.8, 1.0)
+}
+/// Six long points and eight short ones, like something thrown from a great height.
+pub fn star(mut k: Kit) {
+    k.on(SPIN, v(0.0, 0.0, 0.0))
+    k.shell(0.9)
+    for i in 0..6 {
+        let s = side(i)
+        let d = if i / 2 == 0 { v(0.0, s, 0.0) } else if i / 2 == 1 { v(s, 0.0, 0.0) } else { v(0.0, 0.0, s) }
+        k.cut(d.mul(0.10), d.mul(if i < 2 { 1.05 } else { 0.92 }), 0.175, 0.12, k.by(4, 4, 3), 1.0, 0.95, 0.20)
+    }
+    if k.mid() {
+        k.shell(0.6)
+        for i in 0..8 { let d = v(side(i), side(i / 2), side(i / 4)).mul(0.57735); k.cut(d.mul(0.14), d.mul(0.52), 0.120, 0.0, 3, 0.7, 0.55, 0.0) }
+    }
+}
+/// Striped, all temper, wings a blur.
+pub fn hornet(mut k: Kit) {
+    k.shell(0.7)
+    let n = k.by(6, 5, 4)
+    // Radius, place and heat along the body, stinger first.
+    let ring: [[f32; 3]; 10] = [[0.0, -0.74, 1.0], [0.040, -0.56, 0.9], [0.105, -0.44, 0.0], [0.140, -0.33, 0.95], [0.135, -0.23, 0.0], [0.095, -0.13, 0.9], [0.055, -0.06, 0.0], [0.130, 0.06, 0.10], [0.105, 0.19, 0.0], [0.0, 0.40, 0.55]]
+    for j in 0..9 {
+        if !k.mid() && j % 2 == 1 { continue }
+        let j2 = if k.mid() { j + 1 } else { std.num.min(9u64, j + 2) }
+        let p = ring[j]
+        let q = ring[j2]
+        for i in 0..n {
+            let a = i.to_f32() * 6.28318 / n.to_f32()
+            let b = (i + 1).to_f32() * 6.28318 / n.to_f32()
+            let drop = -0.10
+            let p0 = v(std.f32.cos(a) * p[0], std.f32.sin(a) * p[0] + drop * p[1] * p[1], p[1])
+            let p1 = v(std.f32.cos(b) * p[0], std.f32.sin(b) * p[0] + drop * p[1] * p[1], p[1])
+            let q0 = v(std.f32.cos(a) * q[0], std.f32.sin(a) * q[0] + drop * q[1] * q[1], q[1])
+            let q1 = v(std.f32.cos(b) * q[0], std.f32.sin(b) * q[0] + drop * q[1] * q[1], q[1])
+            k.facet(p0, p1, q1, p[2], p[2], q[2])
+            k.facet(p0, q1, q0, p[2], q[2], q[2])
+        }
+    }
+    if k.mid() { k.shell(1.0); for i in 0..2 { let s = side(i); k.cut(v(s * 0.050, 0.060, 0.210), v(s * 0.120, 0.075, 0.300), 0.045, 0.4, 3, 1.0, 1.0, 1.0) } }
+    k.shell(0.5)
+    for i in 0..2 {
+        let s = side(i)
+        k.on(if i == 0 { WING_L } else { WING_R }, v(s * 0.05, 0.10, 0.0))
+        k.pane(v(s * 0.05, 0.10, 0.10), v(s * 0.56, 0.34, 0.08), v(s * 0.60, 0.33, -0.12), v(s * 0.06, 0.10, -0.06), 0.85, 0.60, 0.05, 0.10)
+        if k.mid() { k.pane(v(s * 0.05, 0.09, -0.04), v(s * 0.40, 0.24, -0.16), v(s * 0.36, 0.20, -0.32), v(s * 0.05, 0.08, -0.12), 0.60, 0.40, 0.0, 0.10) }
+    }
+}
+/// The twenty faces of an icosahedron as corner numbers, and the twelve corners.
+priv fn ico(i: u64) -> bloodshot.V3 {
+    let s = side(i)
+    let t = side(i / 2) * 1.618034
+    (if i / 4 == 0 { v(s, t, 0.0) } else if i / 4 == 1 { v(0.0, s, t) } else { v(t, 0.0, s) }).unit()
+}
+/// A cracked stone with the fire still inside, trailing flame straight up.
+pub fn meteor(mut k: Kit) {
+    k.shell(0.55)
+    // Find the faces rather than listing them: any three corners all a short edge apart.
+    for a in 0..12 {
+        for b in a + 1..12 {
+            for c in b + 1..12 {
+                let p = ico(a)
+                let q = ico(b)
+                let r = ico(c)
+                if p.dot(q) < 0.40 || q.dot(r) < 0.40 || p.dot(r) < 0.40 { continue }
+                let m = p.add(q).add(r).unit()
+                let R = 0.84 + 0.13 * std.f32.sin((a * 7 + b * 3 + c * 5).to_f32())
+                let e: [bloodshot.V3; 3] = [mixv(m, p, 0.80).mul(R), mixv(m, q, 0.80).mul(R), mixv(m, r, 0.80).mul(R)]
+                if k.mid() { for j in 0..3 { k.facet(m.mul(R * 1.05), e[j], e[(j + 1) % 3], 0.0, 0.06, 0.06) } } else { k.facet(e[0], e[1], e[2], 0.0, 0.0, 0.05) }
+                if k.fine() { for j in 0..3 { let u = e[j]; let w = e[(j + 1) % 3]; k.pane(u, w, w.mul(0.80), u.mul(0.80), 0.25, 0.25, 0.95, 0.95) } }
+            }
+        }
+    }
+    k.shell(1.0)
+    k.cut(v(0.0, -0.80, 0.0), v(0.0, 0.80, 0.0), 0.76, 0.5, k.by(8, 7, 5), 1.0, 1.0, 1.0)
+    let n = k.by(7, 5, 3)
+    for i in 0..n {
+        let a = i.to_f32() * 6.28318 / n.to_f32()
+        let o = v(std.f32.cos(a), 0.0, std.f32.sin(a))
+        let t = v(-o.z, 0.0, o.x).mul(0.34)
+        let top = o.mul(0.30).add(v(0.0, 2.1 + 0.6 * std.f32.sin(i.to_f32() * 2.3), 0.0)).add(t)
+        k.facet(o.mul(0.78).sub(t).add(v(0.0, 0.10, 0.0)), o.mul(0.78).add(t).add(v(0.0, 0.10, 0.0)), top, 0.85, 0.55, 0.0)
+    }
+}
+/// A cut in the air: white at the front, coming apart behind.
+pub fn crescent(mut k: Kit) {
+    k.shell(0.8)
+    let n = k.by(16, 9, 5)
+    let across: [[f32; 3]; 4] = [[0.0, 0.0, 1.0], [0.16, 0.075, 0.90], [0.46, 0.110, 0.12], [1.0, 0.020, 0.0]]
+    for i in 0..n {
+        let a = -1.35 + 2.70 * i.to_f32() / n.to_f32()
+        let b = -1.35 + 2.70 * (i + 1).to_f32() / n.to_f32()
+        for j in 0..3 {
+            if !k.mid() && j == 1 { continue }
+            let p = across[j]
+            let q = across[if !k.mid() && j == 0 { 2u64 } else { j + 1 }]
+            k.pane(slash(a, p), slash(b, p), slash(b, q), slash(a, q), p[2], p[2], q[2], q[2])
+        }
+        // The back edge frays.
+        if i % 2 == 0 && i > 0 && k.mid() { let m = (a + b) * 0.5; let e = slash(m, across[3]); k.facet(slash(a, across[2]), slash(b, across[2]), v(e.x * 0.92, 0.02, e.z - 0.34 * std.f32.cos(m)), 0.45, 0.45, 0.0) }
+    }
+}
+priv fn slash(a: f32, q: [f32; 3]) -> bloodshot.V3 {
+    let fat = std.f32.max(0.0, std.f32.cos(a * 1.16))
+    let r = 1.0 - 0.50 * fat * q[0]
+    v(std.f32.sin(a) * r, q[1] * fat, std.f32.cos(a) * r * 1.05 - 0.60)
+}
+/// The sword that follows you: real steel with its school's light running down the groove.
+pub fn sword_fx(mut k: Kit) {
+    k.mat = STEEL
+    let n = k.by(3, 2, 1)
+    let z: [f32; 4] = [-0.26, 0.30, 0.84, 1.18]
+    let w: [f32; 4] = [0.115, 0.095, 0.080, 0.0]
+    for f in 0..2 {
+        let s = side(f)
+        for i in 0..n {
+            let j = if n == 3 { i + 1 } else if n == 2 { i * 1 + 2 } else { 3u64 }
+            let h = if n == 3 { i } else if n == 2 { i * 2 } else { 0u64 }
+            for q in 0..2 {
+                let e = side(q)
+                k.paint = hex(0xe6ecf4)
+                k.pane(v(e * w[h], 0.0, z[h]), v(e * w[j], 0.0, z[j]), v(e * w[j] * 0.45, s * 0.026, z[j] - 0.03), v(e * w[h] * 0.45, s * 0.026, z[h]), 0.05, 0.05, 0.0, 0.0)
+                k.paint = hex(0xbfd8ff)
+                k.pane(v(e * w[h] * 0.45, s * 0.026, z[h]), v(e * w[j] * 0.45, s * 0.026, z[j] - 0.03), v(0.0, s * 0.010, z[j] - 0.03), v(0.0, s * 0.010, z[h]), 0.02, 0.02, 0.55, 0.75)
+            }
+        }
+    }
+    k.mat = GOLD
+    k.paint = hex(0xd8a850)
+    for i in 0..2 {
+        let s = side(i)
+        let root = v(0.0, 0.0, -0.30)
+        k.cut(root, v(s * 0.24, 0.0, -0.24), 0.055, 0.30, k.by(5, 4, 3), 0.0, 0.0, 0.0)
+        k.cut(v(s * 0.20, 0.0, -0.25), v(s * 0.34, 0.0, -0.05), 0.040, 0.25, k.by(4, 3, 3), 0.0, 0.0, 0.05)
+    }
+    k.cut(v(0.0, 0.0, -0.70), v(0.0, 0.0, -0.84), 0.060, 0.5, k.by(6, 4, 3), 0.0, 0.0, 0.0)
+    k.mat = LEATHER
+    k.paint = hex(0x3a2118)
+    k.cut(v(0.0, 0.0, -0.24), v(0.0, 0.0, -0.76), 0.042, 0.5, k.by(6, 4, 3), 0.0, 0.0, 0.0)
+    k.mat = GLASS
+    k.paint = hex(0xffffff)
+    if k.mid() { k.cut(v(0.0, -0.060, -0.29), v(0.0, 0.060, -0.29), 0.048, 0.5, 4, 0.8, 0.6, 0.8) }
+}
+/// Two halves of a stone that never quite closed.
+pub fn gem(mut k: Kit) {
+    k.on(SPIN, v(0.0, 0.3, 0.0))
+    let n = k.by(6, 5, 4)
+    k.shell(1.0)
+    k.cut(v(0.0, 0.10, 0.0), v(0.0, 0.54, 0.0), 0.125, 0.54, n, 0.8, 1.0, 0.8)
+    k.shell(0.85)
+    for i in 0..n {
+        let a = i.to_f32() * 6.28318 / n.to_f32()
+        let b = a + 5.60 / n.to_f32()
+        let p = v(std.f32.cos(a), 0.0, std.f32.sin(a))
+        let q = v(std.f32.cos(b), 0.0, std.f32.sin(b))
+        let low = v(0.0, 0.31, 0.0)
+        let high = v(0.0, 0.365, 0.0)
+        k.facet(p.mul(0.185).add(low), q.mul(0.185).add(low), v(0.0, 0.0, 0.0), 0.35, 0.10, 0.0)
+        if k.mid() {
+            k.pane(q.mul(0.180).add(high), p.mul(0.180).add(high), p.mul(0.105).add(v(0.0, 0.50, 0.0)), q.mul(0.105).add(v(0.0, 0.50, 0.0)), 0.10, 0.35, 0.05, 0.0)
+            k.facet(q.mul(0.105).add(v(0.0, 0.50, 0.0)), p.mul(0.105).add(v(0.0, 0.50, 0.0)), v(0.0, 0.60, 0.0), 0.0, 0.10, 0.45)
+        } else { k.facet(q.mul(0.180).add(high), p.mul(0.180).add(high), v(0.0, 0.60, 0.0), 0.10, 0.25, 0.30) }
+    }
+}
+/// Fat old gold with a crescent struck in it.
+pub fn coin(mut k: Kit) {
+    k.on(SPIN, v(0.0, 0.3, 0.0))
+    k.mat = GOLD
+    let n = k.by(14, 9, 6)
+    for i in 0..n {
+        let a = i.to_f32() * 6.28318 / n.to_f32()
+        let b = (i + 1).to_f32() * 6.28318 / n.to_f32()
+        let p = v(std.f32.cos(a), std.f32.sin(a), 0.0)
+        let q = v(std.f32.cos(b), std.f32.sin(b), 0.0)
+        let o = v(0.0, 0.3, 0.0)
+        for f in 0..2 {
+            let s = side(f)
+            let d = v(0.0, 0.0, s * 0.034)
+            k.paint = hex(0xf0a828)
+            if k.mid() {
+                k.pane(o.add(p.mul(0.245)).add(d), o.add(q.mul(0.245)).add(d), o.add(q.mul(0.195)).add(d), o.add(p.mul(0.195)).add(d), 0.09, 0.09, 0.05, 0.05)
+                k.paint = hex(0x8a5410)
+                k.facet(o.add(p.mul(0.195)).add(d.mul(0.55)), o.add(q.mul(0.195)).add(d.mul(0.55)), o.add(d.mul(0.55)), 0.05, 0.05, 0.12)
+            } else { k.facet(o.add(p.mul(0.245)).add(d), o.add(q.mul(0.245)).add(d), o.add(d), 0.16, 0.16, 0.10) }
+        }
+        k.paint = hex(0xc47e18)
+        k.pane(o.add(p.mul(0.245)).add(v(0.0, 0.0, 0.034)), o.add(q.mul(0.245)).add(v(0.0, 0.0, 0.034)), o.add(q.mul(0.245)).sub(v(0.0, 0.0, 0.034)), o.add(p.mul(0.245)).sub(v(0.0, 0.0, 0.034)), 0.10, 0.10, 0.10, 0.10)
+    }
+    if !k.mid() { return }
+    k.paint = hex(0xffd060)
+    let m = k.by(7, 4, 0)
+    for f in 0..2 {
+        for i in 0..m {
+            let a = -2.2 + 4.4 * i.to_f32() / m.to_f32()
+            let b = -2.2 + 4.4 * (i + 1).to_f32() / m.to_f32()
+            let z = side(f) * 0.027
+            let r = 0.135
+            let ia = r - 0.070 * std.f32.cos(a * 0.71)
+            let ib = r - 0.070 * std.f32.cos(b * 0.71)
+            k.pane(v(std.f32.sin(a) * r, 0.3 - std.f32.cos(a) * r, z), v(std.f32.sin(b) * r, 0.3 - std.f32.cos(b) * r, z), v(std.f32.sin(b) * ib, 0.3 - std.f32.cos(b) * ib, z), v(std.f32.sin(a) * ia, 0.3 - std.f32.cos(a) * ia, z), 0.22, 0.22, 0.22, 0.22)
+        }
+    }
+}
+/// A cut ruby heart, warm in the middle.
+pub fn heart(mut k: Kit) {
+    k.on(SPIN, v(0.0, 0.4, 0.0))
+    k.mat = GLASS
+    let n = k.by(18, 10, 8)
+    let o = v(0.0, 0.42, 0.0)
+    for i in 0..n {
+        let a = heart_at(i.to_f32() / n.to_f32())
+        let b = heart_at((i + 1).to_f32() / n.to_f32())
+        for f in 0..2 {
+            let d = v(0.0, 0.0, side(f))
+            k.paint = hex(if i % 2 == 0 { 0xc4102a } else { 0x9a0a20 })
+            if k.mid() {
+                k.pane(o.add(a), o.add(b), o.add(b.mul(0.62)).add(d.mul(0.120)), o.add(a.mul(0.62)).add(d.mul(0.120)), 0.03, 0.03, 0.20, 0.20)
+                k.paint = hex(if i % 2 == 0 { 0xff4a5e } else { 0xf0304a })
+                k.facet(o.add(a.mul(0.62)).add(d.mul(0.120)), o.add(b.mul(0.62)).add(d.mul(0.120)), o.add(d.mul(0.165)), 0.18, 0.18, 0.55)
+            } else { k.facet(o.add(a), o.add(b), o.add(d.mul(0.150)), 0.10, 0.10, 0.50) }
+        }
+    }
+}
+priv fn heart_at(t: f32) -> bloodshot.V3 {
+    let a = t * 6.28318
+    let s = std.f32.sin(a)
+    v(0.31 * s * s * s, (13.0 * std.f32.cos(a) - 5.0 * std.f32.cos(2.0 * a) - 2.0 * std.f32.cos(3.0 * a) - std.f32.cos(4.0 * a)) * 0.0195, 0.0)
+}
+/// A horseshoe that pulls, with the pull drawn between its feet.
+pub fn magnet(mut k: Kit) {
+    k.on(SPIN, v(0.0, 0.5, 0.0))
+    let n = k.by(14, 8, 5)
+    for i in 0..n {
+        for e in 0..4 {
+            let t0 = i.to_f32() / n.to_f32()
+            let t1 = (i + 1).to_f32() / n.to_f32()
+            let foot = t0 < 0.17 || t1 > 0.83
+            k.mat = if foot { STEEL } else { LEATHER }
+            k.paint = hex(if foot { 0xe8ecf2 } else if e % 2 == 0 { 0xd8202c } else { 0xa81420 })
+            let g: f32 = if foot { 0.14 } else { 0.05 }
+            if !k.mid() && e == 2 { continue }
+            k.pane(shoe(t0, e), shoe(t1, e), shoe(t1, e + 1), shoe(t0, e + 1), g, g, g, g)
+        }
+    }
+    for i in 0..2 { let t: f32 = if i == 0 { 0.0 } else { 1.0 }; k.mat = STEEL; k.paint = hex(0xf4f6fa); k.pane(shoe(t, 0), shoe(t, 1), shoe(t, 2), shoe(t, 3), 0.5, 0.5, 0.5, 0.5) }
+    k.mat = GLASS
+    k.paint = hex(0x9fd8ff)
+    if k.mid() { for j in 0..3 { let y = 0.235 - 0.075 * j.to_f32(); let q = 0.6 - 0.15 * j.to_f32(); for i in 0..4 { let x0 = -0.17 + 0.085 * i.to_f32(); let u = side(i) * 0.016; k.pane(v(x0, y + u, -0.008), v(x0 + 0.085, y - u, -0.008), v(x0 + 0.085, y - u + 0.020, 0.008), v(x0, y + u + 0.020, 0.008), q, q, q, q) } } }
+}
+/// Along the horseshoe, `e` round its square section.
+priv fn shoe(t: f32, e: u64) -> bloodshot.V3 {
+    let straight: f32 = 0.24
+    let q = (t - 0.5) * 2.0
+    let bend = std.f32.clamp(q / (1.0 - straight), -1.0, 1.0) * 1.5708
+    let down = std.f32.max(0.0, std.f32.abs(q) - (1.0 - straight)) / straight * 0.20
+    let r: f32 = if e % 4 == 0 || e % 4 == 3 { 0.31 } else { 0.165 }
+    v(std.f32.sin(bend) * r, 0.50 + std.f32.cos(bend) * r - down, if e % 4 < 2 { 0.070 } else { -0.070 })
+}
+/// Open funnel for tornadoes: ribbons winding out as they climb. The shader tears them and scrolls them.
+pub fn funnel(mut k: Kit) {
+    k.on(SPIN, v(0.0, 0.0, 0.0))
+    k.shell(1.0)
+    let n = k.by(11, 7, 4)
+    let bands = k.by(5, 4, 3)
+    for j in 0..bands {
+        let a0 = j.to_f32() * 6.28318 / bands.to_f32()
+        for i in 0..n {
+            let t0 = i.to_f32() / n.to_f32()
+            let t1 = (i + 1).to_f32() / n.to_f32()
+            k.pane(gust(a0, t0, 0.0), gust(a0, t1, 0.0), gust(a0, t1, 1.0), gust(a0, t0, 1.0), 1.0, 1.0, 0.6, 0.6)
+        }
+        // Scraps thrown off the top.
+        if k.mid() { let p = gust(a0 + 0.5, 0.80, 0.5); let q = gust(a0 + 0.9, 0.86, 0.5); k.facet(p.mul(1.12), q.mul(1.20), gust(a0 + 0.7, 0.92, 0.0).mul(1.12), 1.0, 0.6, 0.6) }
+    }
+}
+priv fn gust(a: f32, t: f32, q: f32) -> bloodshot.V3 {
+    let r = 0.20 + 0.35 * t + 1.25 * t * t
+    let d = a + 4.2 * t + q * (1.15 - 0.35 * t)
+    v(std.f32.cos(d) * r, 4.6 * t + q * 0.50 * (0.4 + t) + 0.05, std.f32.sin(d) * r)
 }
