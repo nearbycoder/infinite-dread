@@ -40,7 +40,11 @@ fn animate(p0: vec3f, rig: vec4f, ph: f32, go: f32, at: vec3f) -> Pose {
   return Pose(p, x, y);
 }
 fn place(i: In) -> Pose {
-  var m = animate(i.pos, i.rig, i.b.y, i.c.w, i.a.xyz);
+  // Colossi keep how far they were grown, in halves, above the limb's five bits. They move at the size they were
+  // sculpted, take half the stride for their height, and lean their whole weight over each step.
+  let limb = u32(i.rig.x + 0.5); let g = max(1.0, f32(limb >> 5u) * 0.5); let big = select(0.0, i.c.w, g > 1.5); let ph = i.b.y;
+  var m = animate(i.pos / g, vec4f(f32(limb & 31u), i.rig.yzw / g), ph, i.c.w - 0.5 * big, i.a.xyz); m.p *= g;
+  m.p += m.p.y * big * vec3f(0.035 * sin(ph), 0.014 * cos(ph * 2.0), 0.016 * cos(ph * 2.0 + 0.6));
   m.p = rx(m.p, i.c.z); m.x = rx(m.x, i.c.z); m.y = rx(m.y, i.c.z);
   // Clawing out of the ground: rise counts up to zero.
   let up = i.b.w * 2.1 + select(0.0, sin(F.eye.w * 38.0 + i.a.x) * 0.05, i.b.w < 0.0);
