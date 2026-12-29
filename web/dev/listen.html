@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>dread: sound bench</title><button id="b">Listen</button>
+<script type="module">
+// Renders a tape of game messages through the real worklet, faster than real time. Driven by tools/listen.mjs.
+import { ORDER, parcel } from '../src/audio/bake.js'
+const RATE = 48000, bank = new Map(); let pcm
+try {
+  const t = performance.now(); await Promise.all([0, 1].map((part) => new Promise((ok, no) => { const w = new Worker('../src/audio/bake.js', { type: 'module' }); let n = ORDER.filter((_, i) => i % 2 === part).length; w.onmessage = ({ data }) => { bank.set(data.add, data.inst); if (!--n) ok() }; w.onerror = no; w.postMessage({ part, of: 2 }) })))
+  window.bakeMs = performance.now() - t; window.bankMB = [...bank.values()].flatMap(parcel).reduce((a, b) => a + b.byteLength, 0) / 1e6;
+  window.render = async (secs, tape) => {
+    const ac = new OfflineAudioContext(2, Math.ceil(secs * RATE), RATE); await ac.audioWorklet.addModule('../src/audio/worklet.js'); const n = new AudioWorkletNode(ac, 'dread', { numberOfInputs: 0, outputChannelCount: [2] }); n.connect(ac.destination)
+    for (const [add, inst] of bank) n.port.postMessage({ add, inst }); n.port.postMessage({ tape: tape.map(([t, m]) => [t, Array.isArray(m) ? Float32Array.from(m) : m]) }); const ask = () => new Promise((ok) => { n.port.onmessage = (e) => ok(e.data); n.port.postMessage({ ask: 1 }) }); await ask()
+    const t0 = performance.now(), b = await ac.startRendering(), cost = (performance.now() - t0) / secs / 10, L = b.getChannelData(0), R = b.getChannelData(1); pcm = new Int16Array(L.length * 2); for (let i = 0; i < L.length; i++) { pcm[i * 2] = Math.round(L[i] * 32767); pcm[i * 2 + 1] = Math.round(R[i] * 32767) } const stats = await Promise.race([ask(), new Promise((ok) => setTimeout(() => ok({ most: -1, stolen: -1, gr: 1 }), 1500))]); return { parts: Math.ceil(pcm.length / 3e6), cost, stats: { gr: 1, ...stats } }
+  }
+  window.part = (i) => { const u = new Uint8Array(pcm.buffer, i * 6e6, Math.min(6e6, pcm.byteLength - i * 6e6)); let s = ''; for (let k = 0; k < u.length; k += 32768) s += String.fromCharCode(...u.subarray(k, k + 32768)); return btoa(s) }
+  window.ready = true
+} catch (e) { console.error(e.stack ?? e); window.failed = String(e) }
+</script>

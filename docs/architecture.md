@@ -7,6 +7,7 @@ web/src/sim.js             wraps the module; also runs in Node for tests and bot
 web/src/main.js            the frame loop: input -> step -> drain -> draw -> interface
 web/src/gpu.js             uploads instances and draws them
 web/src/ui.js              every screen, from the module's catalog
+web/src/audio.js           watches the game and passes it to the audio thread; see sound.md
 ```
 
 The module never calls out. Each frame the host steps it, reads what happened from its outboxes, and asks it to fill a buffer with everything visible. That is why the same file runs in the browser, in tests and under the bots, and why the same seed and inputs always give the same run.
