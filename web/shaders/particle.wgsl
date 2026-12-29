@@ -59,7 +59,7 @@ struct V { @builtin(position) pos: vec4f, @location(0) q: vec2f, @location(1) @i
   return o;
 }
 /// Light on a small solid thing: sun, sky and nearby spells, no shadow map.
-fn lit(c: vec3f, n: vec3f, p: vec3f) -> vec3f { return c * (F.sunCol.rgb * (0.12 + 0.88 * max(dot(n, F.sun.xyz), 0.0)) * 0.9 + F.amb.rgb * (0.75 + 0.35 * n.y) + glow(p) * 0.32); }
+fn lit(c: vec3f, n: vec3f, p: vec3f) -> vec3f { return c * (F.sunCol.rgb * (0.12 + 0.88 * max(dot(n, F.sun.xyz), 0.0)) * 0.9 + F.amb.rgb * (0.75 + 0.35 * n.y) + glow(p) * 0.20); }
 @fragment fn fs(v: V) -> @location(0) vec4f {
   let r = length(v.q); let kind = i32(v.k.x + 0.5); let u = v.k.y; let clear = v.k.w; let seed = v.c.a; let fogk = exp(-distance(v.p, F.eye.xyz) * F.fog.w * 0.8);
   let air = softly(v.pos, select(select(0.2, min(v.k.z * 0.55, 1.3), kind == 2), min(v.k.z * 0.5, 0.6), kind == 5));

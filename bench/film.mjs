@@ -43,6 +43,10 @@ function studio() {
   F.skip = (min) => { const s = g.sim; while (s.hud()[5] < min * 60) { if (s.hud()[17]) pick(); steer(); s.do(13, 0, 1); s.step(1 / 60, ...F.move, 0); if (++F.n % 4 === 0) { g.drainTiles(1); s.scatter(1) } if (F.n % 20 === 0) for (const k of [0, 1, 3]) s.drain(k) } g.h = s.hud().slice(); g.events(); g.cam.at = null; g.drainTiles(256); while (s.scatter(64)); g.slow = 0 }
   F.start = async (mode = 0, hero = 0, sd = 5) => { seed = sd; g.mode = mode; g.save.hero = hero; g.save.heroes = [0, 1, 2, 3, 4, 5, 6, 7]; await g.play(); g.guide = 0; g.state = 'play'; g.ui.hide(); F.n = 0; F.ang = 0; F.log.length = 0; F.move = [0, 0]; F.pilot = false; F.god = true; g.cam.dist = 17; g.cam.at = null }
   F.cam = (yaw, pitch, dist) => { Object.assign(g.cam, { yaw, pitch, dist, want: dist, pitchTo: null }); g.cam.at = null }
+  /** Look across the line to the nearest foe, so a blow travels from left to right. */
+  F.face = (pitch, dist, turn = .35) => { const v = g.sim.radar(700); let m = 99, x = 1, z = 0; for (let k = 0; k < v.length; k += 3) if (v[k + 2] < 10) { const dx = v[k] - g.h[22], dz = v[k + 1] - g.h[24], d = Math.hypot(dx, dz); if (d < m) { m = d; x = dx; z = dz } } F.cam(Math.atan2(-z, x) + turn, pitch, dist) }
+  /** Put the colossus that is climbing out beyond the hero, `turn` round from straight ahead. */
+  F.loom = (pitch, dist, turn = .5) => { for (let i = 0; i < 30 && !g.sim.hud()[189]; i++) F.tick(); const h = g.sim.hud(); F.cam(Math.atan2(h[22] - h[190], h[24] - h[191]) + turn, pitch, dist) }
   /** One spell on a quiet field with `ring` foes closing in and no other weapon: how every spell is judged. */
   F.stage = async (id, { lvl = id < 32 ? 5 : 6, min = id < 32 ? .8 : 5, crowd = id < 32 ? 220 : 700, ring = id < 32 ? 9 : 30, near = id < 32 ? 9 : 15, dist = id < 32 ? 15 : 24, pitch = .62, warm = 0 } = {}) => {
     await F.start(5, 0, 5); const s = g.sim; s.do(5, 13, -1); s.do(7, 13, -1); s.do(10, 0, min); s.do(12, 0, crowd); F.move = [.4, .3]; F.run(50); F.move = [0, 0]
@@ -82,14 +86,14 @@ export const SCENES = {
   m5: `await F.start();F.skip(5);F.pilot=true;F.run(90);return F.film({n:12,every:6,cols:3,w:860})`,
   m9: `await F.start();F.skip(9);F.pilot=true;F.run(240);return F.film({n:12,every:6,cols:3,w:860})`,
   m13: `await F.start();F.skip(13);F.pilot=true;F.run(240);return F.film({n:12,every:6,cols:3,w:860})`,
-  hit: `await F.start(5,0);const s=game.sim;s.do(12,0,40);F.until(6.5);F.cam(.8,.5,10);return F.film({n:16,every:2,cols:4,w:640,crop:.7})`,
+  hit: `await F.start(5,0);const s=game.sim;s.do(12,0,40);F.until(6.5);F.face(.42,9.5);return F.film({n:16,every:2,cols:4,w:640,crop:.62,at:[.62,.56]})`,
   mass: `await F.start(5);const s=game.sim;s.do(10,0,5);s.do(12,0,1500);F.run(420);F.cam(.8,.6,24);s.do(5,53,1);s.do(7,0,4);s.do(5,33,8);return F.film({n:16,every:4,cols:4,w:640})`,
   dash: `await F.start(5);const s=game.sim;s.do(12,0,1);F.run(60);F.cam(.2,.42,9);F.move=[1,.1];F.run(50);F.press.dash=true;return F.film({n:16,every:2,cols:4,w:640,crop:.8})`,
   jump: `await F.start(5);const s=game.sim;s.do(12,0,1);F.run(60);F.cam(.2,.3,8);F.move=[1,.1];F.run(50);F.press.jump=true;return F.film({n:16,every:4,cols:4,w:640,crop:.8})`,
   run: `await F.start(5);const s=game.sim;s.do(12,0,1);F.run(60);F.cam(.2,.3,7);return F.film({n:16,every:4,cols:4,w:640,crop:.8,each:(i)=>{F.move=i<8?[1,0]:i<12?[-1,0]:[0,0]}})`,
   level: `await F.start(5);const s=game.sim;s.do(12,0,60);F.run(240);F.cam(.8,.6,17);F.hold=true;s.do(7,13,60);return F.film({n:16,every:3,cols:4,w:640})`,
-  boss: `await F.start(5);const s=game.sim;s.do(10,0,4);s.do(12,0,300);F.run(240);F.cam(.8,.4,26);s.do(8,26,1);return F.film({n:16,every:12,cols:4,w:640})`,
-  bossfall: `await F.start(5);const s=game.sim;s.do(10,0,4);s.do(12,0,500);F.run(240);F.cam(.8,.4,30);s.do(8,28,1);F.run(230);s.do(7,13,-1);s.do(5,13,30);s.do(7,0,4e4);return F.film({n:16,every:16,cols:4,w:640})`,
+  boss: `await F.start(5);const s=game.sim;s.do(10,0,4);s.do(12,0,300);F.run(240);s.do(8,26,1);F.loom(.34,24);return F.film({n:16,every:12,cols:4,w:640})`,
+  bossfall: `await F.start(5);const s=game.sim;s.do(10,0,4);s.do(12,0,500);F.run(240);s.do(8,28,1);F.loom(.36,30,.7);F.run(230);s.do(7,13,-1);s.do(5,13,30);s.do(7,0,4e4);return F.film({n:16,every:16,cols:4,w:640})`,
   threats: `await F.start(5);const s=game.sim;s.do(10,0,6);s.do(12,0,500);for(const a of [33,40])s.do(5,a,6);F.run(200);s.do(8,29,1);F.pilot=true;F.run(300);return F.film({n:12,every:14,cols:3,w:860})`,
   // Every spell twice. `night` shows the same at the other end of the day.
   base: `return F.board(0,32)`,

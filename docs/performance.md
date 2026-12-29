@@ -1,22 +1,47 @@
 # Performance
 
-Measured in the real game in headless Chrome, 1920 × 1080, high quality, Apple M5 Max, with other work running on the machine. `bench-60hz.json` and `bench.json` hold the numbers.
+The target is 60 frames a second at 1920 × 1080 on high, on an Apple M5 Max, with about 20,000 alive. A frame at that rate has 16.7 ms.
 
-Held to 60 frames a second (`VSYNC=1 node tools/bench.mjs high 5000,10000,20000`):
+## What the renderer costs
 
-| Alive | Instances drawn | Simulation p50 / p95 | GPU p50 / p95 | Frames over 20 ms |
+The machine these were taken on was busy with other work, so frame times on it say more about the neighbours than about the game. Instead the renderer before this rewrite and the one after it drew the same frozen crowd in turns, a few frames each, and the shortest time of each pass is the one shown: the one nobody interrupted. 1920 × 1080, 19,600 alive.
+
+| Quality | Main pass before | Main pass now | Sun map | Triangles | Instances |
+|---|---|---|---|---|---|
+| Low | 1.01 ms | 0.87 ms | 0.05 ms | 1.6 M | 7,400 |
+| Medium | 1.59 ms | 1.31 ms | 0.14 ms | 2.9 M | 13,400 |
+| High | 2.79 ms | 2.25 ms | 0.29 ms | 4.5 M | 20,800 |
+| Ultra | 3.76 ms | 3.27 ms | 0.52 ms | 7.0 M | 30,900 |
+
+With 3,000 alive on high, the main pass went from 1.91 to 1.61 ms in the Hollowwood and from 1.37 to 1.11 ms in open meadow. The meadow frame as a whole went from 1.96 to 2.37 ms: the wide sun map, its softened copies and the exposure meter are extra passes.
+
+Uncapped in the real game with 20,000 alive on high, the median frame was 3.7 ms (3.8 before), the simulation 1.4 ms and submission 1.8 ms.
+
+**Not measured:** the held-to-60 run, `VSYNC=1 node tools/bench.mjs high 10000,20000`. With this much else running it cannot draw enough frames for a GPU time, and neither can the old renderer. Low has not been tried on a real integrated GPU. `bench-60hz.json` and `bench.json` are from the renderer before this one.
+
+## Quality levels
+
+| | Low | Medium | High | Ultra |
 |---|---|---|---|---|
-| 5,000 | 11,696 | 0.3 / 0.4 ms | 6.2 / 11.0 ms | none |
-| 11,442 | 22,567 | 0.8 / 1.0 ms | 7.1 / 10.1 ms | none |
-| 23,050 | 34,747 | 1.5 / 2.0 ms | 9.1 / 11.1 ms | none |
-
-The GPU lowers its clock when it is held to 60, so those times overstate the cost. Uncapped, the median frame with 23,720 alive took 2.7 ms and the 95th percentile 21.6 ms. Most of the slow frames wait in submission for the GPU to catch up.
+| Pixels, samples | 0.7 of each side, 1 | 0.85 of each side, 1 | full, 4 | full, 4 |
+| Edges | smoothed afterwards | smoothed afterwards | multisampled | multisampled |
+| Sun map, reads per pixel | 1536, 4 | 2048, 8 | 3072, 12 | 4096, 16 |
+| Wide sun map | none | 220 m | 300 m | 360 m |
+| Grass | painted on the ground | to 38 m | to 62 m | to 84 m |
+| Contact shade and lit haze | none | yes | yes | yes |
+| Mirror in water | none | none | half size | three quarters |
+| Detail changes | at once | at once | cross-faded | cross-faded |
 
 ## Where the time goes
 
+- The solid mesh shader must never `discard`. On a tile-based GPU one `discard` anywhere in it turns hidden-surface removal off, and every creature behind the front rank is shaded for nothing. Things that need holes or a see-through body are drawn by `fsGhost`, last.
+- Shadows blur by a fixed disc of soft reads, wider and from a coarser copy of the map the farther the caster is. Past 46 m, on faces turned from the sun and on low, one width does for everything.
+- The wide sun map holds scenery only and is redrawn every third frame.
+- Grass is never stored. Patches in view are chosen on the CPU, blades grow from a hash in the vertex shader and are lit there, and triangles of a blade share their corners.
+- A vertex is 20 bytes: position in the mesh's own box (3 × 16 bits), limb and material (16), a folded normal (2 × 16), colour (4 × 8) and pivot (3 × 10). The four packs are 11.9 MB together, from 23.4. Older 40-byte packs still load; they are converted on arrival.
 - Creatures live in parallel arrays. A counting-sort grid is rebuilt each step, so neighbours cost a cell lookup.
 - Near creatures steer and separate every step. Farther ones take turns. Armies beyond that are a position, a count and a speed.
-- The simulation sorts what is visible into 294 mesh and detail bins, so the renderer makes under 100 draws whatever the crowd.
+- The simulation sorts what is visible into 294 mesh and detail bins, so a frame is under 140 draws whatever the size of the crowd.
 - Legs move in the vertex shader. No skeleton is uploaded.
 - Damage per step and triggered casts have budgets, so a chain reaction spreads over frames.
 - Particles are a birth time and a velocity. The shader works out the rest.

@@ -52,7 +52,10 @@ pub fn World.strike_sparks(mut w: World, i: u64, school: u8, crit: bool, kx: f32
         w.spray(x, y, z, 5.0, 1.0, TINT_GOLD, 3.5, 0.13, 0.32, 1.6, ux * 9.0, uz * 9.0, 0.1)
     }
     if w.fx_budget < 200i32 { return }
-    w.spray(x - ux * c.r * 0.6, y, z - uz * c.r * 0.6, 3.0, 1.0, school.to_f32(), 2.6, 0.09, 0.24, 1.2, ux * 7.0, uz * 7.0, 0.1)
+    // While there are few of them every single blow is an event; in a crowd the crowd is.
+    let few = w.kill_rate < 25.0
+    if few && !crit { w.spray(x - ux * c.r * 0.8, y, z - uz * c.r * 0.8, 1.0, 6.0, TINT_WHITE, 0.0, 0.5 + c.r * 0.5, 0.13, 0.0, 0.0, 0.0, 0.0) }
+    w.spray(x - ux * c.r * 0.6, y, z - uz * c.r * 0.6, if few { 8.0 } else { 3.0 }, 1.0, school.to_f32(), 3.2, if few { 0.12 } else { 0.09 }, 0.26, 1.4, ux * 10.0, uz * 10.0, 0.1)
 }
 
 /// A foe is dead: decide how it goes. `(kx, kz)` is how fast it was already being thrown.
@@ -66,11 +69,15 @@ pub fn World.fall(mut w: World, i: u64, school: u8, crit: bool) {
     // Out past the crowd nobody would see it.
     if far > 75.0 { return }
     let size = (0.9 + 0.2 * w.foes.seed[i]) * (if rank == 0u8 { 1.0 } else if rank == 1u8 { 1.45 } else { 2.1 })
-    let kx = w.foes.kx[i] * 1.5 + w.foes.vx[i] * 0.4
-    let kz = w.foes.kz[i] * 1.5 + w.foes.vz[i] * 0.4
+    // The blow decides the way it goes. Its own run only counts when nothing threw it, or it would die lunging at you.
+    let blow = hyp(w.foes.kx[i], w.foes.kz[i])
+    let shove = if blow > 0.35 { std.f32.max(1.5, 4.6 / (blow * (0.6 + 0.4 * c.mass))) } else { 1.5 }
+    let own = if blow > 0.35 { 0.0 } else { 0.4 }
+    let kx = w.foes.kx[i] * shove + w.foes.vx[i] * own
+    let kz = w.foes.kz[i] * shove + w.foes.vz[i] * own
     let m = hyp(kx, kz) + 0.01
     let cap = std.f32.min(1.0, 15.0 / m)
-    let hard = m > 5.5
+    let hard = blow * 1.5 > 4.0
     let matter = MATTER[k]
     let frozen = w.foes.frozen[i] > 0.0
     let dice = w.rnd()

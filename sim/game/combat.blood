@@ -82,7 +82,10 @@ pub fn World.hurt(mut w: World, i: u64, base: f32, src: Src, kx: f32, kz: f32) {
 }
 
 /// Everything in a circle. Returns how many were hit.
-pub fn World.blast(mut w: World, x: f32, z: f32, r: f32, dmg: f32, src: Src, knock: f32) -> u64 {
+pub fn World.blast(mut w: World, x: f32, z: f32, r: f32, dmg: f32, src: Src, knock: f32) -> u64 { w.mow(x, z, r, dmg, src, knock, 0.0, 0.0) }
+
+/// A circle on the move: what it hits goes mostly the way it was going, `(ux, uz)`, and partly outwards.
+pub fn World.mow(mut w: World, x: f32, z: f32, r: f32, dmg: f32, src: Src, knock: f32, ux: f32, uz: f32) -> u64 {
     let x0 = cell_axis(x - r - 1.0)
     let x1 = cell_axis(x + r + 1.0)
     let z0 = cell_axis(z - r - 1.0)
@@ -100,7 +103,7 @@ pub fn World.blast(mut w: World, x: f32, z: f32, r: f32, dmg: f32, src: Src, kno
                 let d2 = dx * dx + dz * dz
                 if d2 > rr * rr { continue }
                 let d = std.f32.sqrt(d2) + 0.05
-                w.hurt(i, dmg, src, dx / d * knock, dz / d * knock)
+                w.hurt(i, dmg, src, (dx / d + ux * 1.6) * knock, (dz / d + uz * 1.6) * knock)
                 hits += 1
             }
         }

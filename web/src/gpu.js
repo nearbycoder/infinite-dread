@@ -2,12 +2,14 @@
 import { fill } from './fx.js'
 import { mul, perspective, ortho, look, invert, planes, norm, clamp } from './math.js'
 export const TINTS = [[1.0, 0.20, 0.025], [0.30, 0.72, 1.0], [0.55, 0.62, 1.0], [0.56, 0.18, 1.0], [0.38, 0.95, 0.16], [1.0, 0.82, 0.42], [1.0, 0.60, 0.22], [0.22, 0.95, 0.80], [1.0, 0.07, 0.05], [1.0, 0.68, 0.14], [1.0, 0.96, 0.90], [0.35, 1.0, 0.45], [0.30, 0.95, 0.62], [0.42, 0.38, 0.35]]
-const HDR = 'rgba16float', U = GPUBufferUsage, T = GPUTextureUsage, PARTS = 49152, SPLAT = 72, FAR = 2600
+const HDR = 'rgba16float', U = GPUBufferUsage, T = GPUTextureUsage, PARTS = 49152, SPLAT = 72, FAR = 2600, BINS = 294, PROPS = 59 * 3, FRAME = 192, DEPTH = 'depth16unorm', FADES = 1500, SWITCH = [9, 26]
+// scale: of the screen's pixels. lod: how far detail reaches. grass: how far blades reach, blades: per 4 m patch up close.
+// shadow, far: half width in metres of the two sun maps. clouds: steps through them.
 export const QUALITY = {
-  low: { scale: 0.7, msaa: 1, lod: 0.55, crowd: 0.25, grass: 0, shadow: 45, share: 0.4, map: 1536, taps: 4, air: 0, mirror: 0, detail: 0 },
-  medium: { scale: 0.85, msaa: 1, lod: 0.8, crowd: 0.5, grass: 24, shadow: 60, share: 0.7, map: 2048, taps: 8, air: 1, mirror: 0, detail: 1 },
-  high: { scale: 1, msaa: 4, lod: 1, crowd: 0.8, grass: 40, shadow: 75, share: 1, map: 3072, taps: 14, air: 1, mirror: 0.5, detail: 1 },
-  ultra: { scale: 1, msaa: 4, lod: 1.5, crowd: 1, grass: 52, shadow: 90, share: 1, map: 4096, taps: 22, air: 1, mirror: 0.75, detail: 1 },
+  low: { scale: 0.7, msaa: 1, lod: 0.6, crowd: 0.25, grass: 0, blades: 0, shadow: 45, far: 0, share: 0.4, map: 1536, taps: 4, air: 0, mirror: 0, detail: 0, clouds: 5 },
+  medium: { scale: 0.85, msaa: 1, lod: 0.85, crowd: 0.5, grass: 38, blades: 560, shadow: 60, far: 220, share: 0.7, map: 2048, taps: 8, air: 1, mirror: 0, detail: 1, clouds: 8 },
+  high: { scale: 1, msaa: 4, lod: 1.1, crowd: 0.8, grass: 62, blades: 1024, shadow: 75, far: 300, share: 1, map: 3072, taps: 12, air: 1, mirror: 0.5, detail: 1, clouds: 14 },
+  ultra: { scale: 1, msaa: 4, lod: 1.6, crowd: 1, grass: 84, blades: 1536, shadow: 90, far: 360, share: 1, map: 4096, taps: 16, air: 1, mirror: 0.75, detail: 1, clouds: 24 },
 }
 export async function createGpu() {
   if (!navigator.gpu) throw new Error('no-webgpu')
@@ -18,27 +20,30 @@ export async function createGpu() {
 }
 export class Renderer {
   constructor(g, canvas, shaders, meshes, quality = 'high') {
-    this.g = g; this.dev = g.dev; this.canvas = canvas; this.src = shaders; this.table = meshes.table
+    this.g = g; this.dev = g.dev; this.canvas = canvas; this.src = shaders
     this.ctx = canvas.getContext('webgpu'); this.fmt = navigator.gpu.getPreferredCanvasFormat(); this.ctx.configure({ device: this.dev, format: this.fmt, alphaMode: 'opaque' })
     const d = this.dev; this.errors = []; d.addEventListener('uncapturederror', (e) => { if (this.errors.length < 20) { this.errors.push(e.error.message); console.error(e.error.message) } })
     const up = (data, usage) => { const b = d.createBuffer({ size: (data.byteLength + 3) & ~3, usage: usage | U.COPY_DST }); d.queue.writeBuffer(b, 0, data); return b }
-    this.vb = up(meshes.verts, U.VERTEX); this.ib = up(meshes.idx, U.INDEX)
+    this.vb = up(meshes.verts, U.VERTEX); this.ib = up(meshes.idx, U.INDEX); this.table = meshes.table
     const ti = []; for (let z = 0; z < 32; z++) for (let x = 0; x < 32; x++) { const a = z * 33 + x; ti.push(a, a + 33, a + 1, a + 1, a + 33, a + 34) }
     this.tib = up(new Uint16Array(ti), U.INDEX)
+    // Blades of seven, five and three corners, sharing them between triangles so each is only worked out once.
+    { const most = Math.max(...Object.values(QUALITY).map((q) => q.blades)), g = []; this.bladeAt = {}; for (const [n, tri] of [[7, [0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6]], [5, [0, 1, 2, 2, 1, 3, 2, 3, 4]], [3, [0, 1, 2]]]) { this.bladeAt[n] = [g.length, tri.length]; for (let b = 0; b < most; b++) for (const c of tri) g.push(b * n + c) } this.gib = up(new Uint16Array(g), U.INDEX) }
+    this.airy = ['funnel', 'crescent'].map((k) => Math.floor((meshes.names ?? []).findIndex((n) => n.startsWith(k)) / 3)).filter((m) => m >= 0)
     const vbuf = (n) => d.createBuffer({ size: n, usage: U.VERTEX | U.COPY_DST })
-    this.inst = vbuf(60000 * 48); this.tiles = vbuf(16 * 2048); this.dec = vbuf(480 * 32); this.arcB = vbuf(4000 * 48); this.lightB = vbuf(2000 * 24); this.part = vbuf(PARTS * 48); this.digB = vbuf(4096 * 32)
+    this.inst = vbuf(60000 * 48); this.ghostB = vbuf(400 * 48); this.fadeB = vbuf(FADES * 48); this.lawnB = vbuf(4096 * 16); this.tiles = vbuf(16 * 2048); this.dec = vbuf(480 * 32); this.arcB = vbuf(4000 * 48); this.lightB = vbuf(2000 * 24); this.part = vbuf(PARTS * 48); this.digB = vbuf(4096 * 32)
     this.partCpu = new Float32Array(PARTS * 12).fill(-1e9); d.queue.writeBuffer(this.part, 0, this.partCpu); this.partAt = 0; this.partLast = 0; this.dirty = []
-    this.ub = d.createBuffer({ size: 640, usage: U.UNIFORM | U.COPY_DST }); this.F = new Float32Array(160); TINTS.forEach((t, i) => this.F.set([...t, 1], 100 + i * 4))
+    this.ub = d.createBuffer({ size: FRAME * 4, usage: U.UNIFORM | U.COPY_DST }); this.F = new Float32Array(FRAME); TINTS.forEach((t, i) => this.F.set([...t, 1], 100 + i * 4))
     const tex = (f, u = T.TEXTURE_BINDING | T.COPY_DST) => d.createTexture({ size: [512, 512], format: f, usage: u })
     this.h0 = tex('r32float'); this.h1 = tex('r32float'); this.a0 = tex('rgba8unorm'); this.a1 = tex('rgba8unorm'); this.s0 = tex('rgba8unorm'); this.s1 = tex('rgba8unorm')
     this.rep = d.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat' }); this.clp = d.createSampler({ magFilter: 'linear', minFilter: 'linear' })
     this.splat = d.createTexture({ size: [256, 256], format: HDR, usage: T.TEXTURE_BINDING | T.RENDER_ATTACHMENT })
     this.bake()
-    this.vub = d.createBuffer({ size: 640, usage: U.UNIFORM | U.COPY_DST }); this.F2 = new Float32Array(160)
+    this.vub = d.createBuffer({ size: FRAME * 4, usage: U.UNIFORM | U.COPY_DST }); this.F2 = new Float32Array(FRAME)
     const vis = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, tx = (b, s = 'float') => ({ binding: b, visibility: vis, texture: { sampleType: s } })
-    this.l0 = d.createBindGroupLayout({ entries: [{ binding: 0, visibility: vis, buffer: {} }, tx(1, 'unfilterable-float'), tx(2, 'unfilterable-float'), tx(3), tx(4), tx(5), tx(6), { binding: 7, visibility: vis, sampler: {} }, { binding: 8, visibility: vis, sampler: {} }, { binding: 9, visibility: vis, texture: { viewDimension: '2d-array' } }, { binding: 10, visibility: vis, sampler: {} }] })
-    this.l1 = d.createBindGroupLayout({ entries: [tx(0), tx(1, 'depth'), { binding: 2, visibility: vis, sampler: { type: 'comparison' } }] })
-    const world = (ub) => d.createBindGroup({ layout: this.l0, entries: [{ buffer: ub }, ...[this.h0, this.h1, this.a0, this.a1, this.s0, this.s1].map((t) => t.createView()), this.rep, this.clp, this.detail.createView({ dimension: '2d-array' }), this.ani].map((resource, binding) => ({ binding, resource })) })
+    this.l0 = d.createBindGroupLayout({ entries: [{ binding: 0, visibility: vis, buffer: {} }, tx(1, 'unfilterable-float'), tx(2, 'unfilterable-float'), tx(3), tx(4), tx(5), tx(6), { binding: 7, visibility: vis, sampler: {} }, { binding: 8, visibility: vis, sampler: {} }, { binding: 9, visibility: vis, texture: { viewDimension: '2d-array' } }, { binding: 10, visibility: vis, sampler: {} }, { binding: 11, visibility: vis, texture: { viewDimension: '2d-array' } }, { binding: 12, visibility: vis, texture: { viewDimension: '3d' } }] })
+    this.l1 = d.createBindGroupLayout({ entries: [tx(0), { binding: 1, visibility: vis, texture: { sampleType: 'depth', viewDimension: '2d-array' } }, { binding: 2, visibility: vis, sampler: { type: 'comparison' } }, tx(3, 'depth'), { binding: 4, visibility: vis, sampler: { type: 'non-filtering' } }] })
+    const world = (ub) => d.createBindGroup({ layout: this.l0, entries: [{ buffer: ub }, ...[this.h0, this.h1, this.a0, this.a1, this.s0, this.s1].map((t) => t.createView()), this.rep, this.clp, this.detail.createView({ dimension: '2d-array' }), this.ani, this.land.createView({ dimension: '2d-array' }), this.vol.createView()].map((resource, binding) => ({ binding, resource })) })
     this.b0 = world(this.ub); this.b0m = world(this.vub)
     this.l2 = d.createBindGroupLayout({ entries: [tx(0), tx(1, 'depth'), tx(2), tx(3)] }); this.lAir = d.createBindGroupLayout({ entries: [tx(0, 'depth'), tx(1), tx(2), tx(3)] })
     const px = (c) => { const t = d.createTexture({ size: [1, 1], format: 'rgba8unorm', usage: T.TEXTURE_BINDING | T.COPY_DST }); d.queue.writeTexture({ texture: t }, new Uint8Array(c), {}, [1, 1]); return t.createView() }
@@ -49,19 +54,37 @@ export class Renderer {
     this.arcs = []; this.nums = []; this.cam = { eye: [0, 30, 30], at: [0, 0, 0], fov: 0.9 }
     this.setQuality(quality)
   }
+  /** Mesh rows as packMeshes makes them. Every draw also needs the box its vertices are measured in. */
+  set table(t) {
+    this.rows = t; const b = new Float32Array(t.length * 8); t.forEach((m, i) => { b.set(m.box.slice(0, 3), i * 8); b.set(m.box.slice(3), i * 8 + 4) })
+    this.boxB?.destroy(); this.boxB = this.dev.createBuffer({ size: b.byteLength, usage: U.VERTEX | U.COPY_DST }); this.dev.queue.writeBuffer(this.boxB, 0, b)
+  }
+  get table() { return this.rows }
   setQuality(q) { this.q = { ...(typeof q === 'string' ? QUALITY[q] : q) }; this.shadows(); this.pipelines(); this.w = 0; this.resize() }
-  /** Grow the sixteen tiling surface maps, then shrink each into its mip chain. */
+  /** Grow the tiling surface maps, shrink each into its mip chain, then the block of 3D noise. */
   bake() {
-    const d = this.dev, N = 512, L = 16, M = 10, format = 'rgba8unorm'; this.detail = d.createTexture({ size: [N, N, L], format, mipLevelCount: M, usage: T.TEXTURE_BINDING | T.RENDER_ATTACHMENT })
+    const d = this.dev, N = 512, L = 22, M = 10, format = 'rgba8unorm'; this.detail = d.createTexture({ size: [N, N, L], format, mipLevelCount: M, usage: T.TEXTURE_BINDING | T.RENDER_ATTACHMENT })
     this.ani = d.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat', maxAnisotropy: 8 })
     const m = this.mod('bake'), mk = (entryPoint) => d.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint, targets: [{ format }] } }), grow = mk('fs'), shrink = mk('shrink')
     const e = d.createCommandEncoder(), view = (l, k) => this.detail.createView({ dimension: '2d', baseArrayLayer: l, arrayLayerCount: 1, baseMipLevel: k, mipLevelCount: 1 })
     for (let l = 0; l < L; l++) for (let k = 0; k < M; k++) { const p = e.beginRenderPass({ colorAttachments: [{ view: view(l, k), loadOp: 'clear', storeOp: 'store' }] }); p.setPipeline(k ? shrink : grow); if (k) p.setBindGroup(0, d.createBindGroup({ layout: shrink.getBindGroupLayout(0), entries: [{ binding: 0, resource: view(l, k - 1) }, { binding: 1, resource: this.clp }] })); p.draw(3, 1, 0, l); p.end() }
+    this.vol = d.createTexture({ size: [64, 64, 64], dimension: '3d', format, usage: T.TEXTURE_BINDING | T.RENDER_ATTACHMENT }); const cloud = mk('vol')
+    for (let z = 0; z < 64; z++) { const p = e.beginRenderPass({ colorAttachments: [{ view: this.vol.createView(), depthSlice: z, loadOp: 'clear', storeOp: 'store' }] }); p.setPipeline(cloud); p.draw(3, 1, 0, z); p.end() }
     d.queue.submit([e.finish()])
+    this.land = d.createTexture({ size: [512, 512, 3], format, usage: T.TEXTURE_BINDING | T.RENDER_ATTACHMENT }); this.landP = mk('land'); this.landU = d.createBuffer({ size: 192, usage: U.UNIFORM | U.COPY_DST })
+    this.landG = d.createBindGroup({ layout: this.landP.getBindGroupLayout(0), entries: [{ binding: 2, resource: { buffer: this.landU } }, { binding: 3, resource: this.h1.createView() }] })
+    this.haloP = d.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'halve', targets: [] }, depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'always' } })
+  }
+  /** Which land is where never changes; layer 2 also holds the hills' shadows, so it is drawn again as the sun moves. */
+  survey(e, layers, sun) {
+    this.dev.queue.writeBuffer(this.landU, 160, new Float32Array([...sun, 0]))
+    for (const l of layers) { const p = e.beginRenderPass({ colorAttachments: [{ view: this.land.createView({ dimension: '2d', baseArrayLayer: l, arrayLayerCount: 1 }), loadOp: 'clear', storeOp: 'store' }] }); p.setPipeline(this.landP); p.setBindGroup(0, this.landG); p.draw(3, 1, 0, l); p.end() }
   }
   shadows() {
-    if (this.shadow?.width === this.q.map) return; const d = this.dev; this.shadow?.destroy(); this.shadow = d.createTexture({ size: [this.q.map, this.q.map], format: 'depth32float', usage: T.TEXTURE_BINDING | T.RENDER_ATTACHMENT })
-    this.b1 = d.createBindGroup({ layout: this.l1, entries: [{ binding: 0, resource: this.splat.createView() }, { binding: 1, resource: this.shadow.createView() }, { binding: 2, resource: this.cmp ??= d.createSampler({ compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' }) }] })
+    if (this.shadow?.width === this.q.map) return; const d = this.dev, m = this.q.map, usage = T.TEXTURE_BINDING | T.RENDER_ATTACHMENT, one = (t, l) => t.createView({ dimension: '2d', baseArrayLayer: l, arrayLayerCount: 1 })
+    this.shadow?.destroy(); this.shadowLo?.destroy(); this.shadow = d.createTexture({ size: [m, m, 2], format: DEPTH, usage }); this.shadowLo = d.createTexture({ size: [m * 0.75, m * 0.5], format: DEPTH, usage }); this.farAt = null
+    this.shNear = one(this.shadow, 0); this.shFar = one(this.shadow, 1); this.haloG = d.createBindGroup({ layout: this.haloP.getBindGroupLayout(0), entries: [{ binding: 4, resource: this.shNear }] })
+    this.b1 = d.createBindGroup({ layout: this.l1, entries: [this.splat.createView(), this.shadow.createView({ dimension: '2d-array' }), this.cmp ??= d.createSampler({ compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' }), this.shadowLo.createView(), this.near ??= d.createSampler({})].map((resource, binding) => ({ binding, resource })) })
   }
   mod(...n) { return this.dev.createShaderModule({ code: n.map((x) => this.src[x]).join('\n'), label: n.at(-1) }) }
   pipelines() {
@@ -69,28 +92,31 @@ export class Renderer {
     const ds = (w = true, c = 'less', x = {}) => ({ format: 'depth32float', depthWriteEnabled: w, depthCompare: c, ...x })
     const pre = { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } }, add = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } }
     const v4 = (n, s, at = 0) => ({ arrayStride: s, stepMode: 'instance', attributes: [...Array(n)].map((_, i) => ({ shaderLocation: at + i, offset: i * 16, format: 'float32x4' })) })
-    const mk = (m, buffers, { blend, depth = ds(), cull = 'none', topo = 'triangle-list', layout = L, fs = 'fs', many = ms } = {}) => d.createRenderPipeline({ layout, vertex: { module: m, entryPoint: 'vs', buffers }, fragment: { module: m, entryPoint: fs, targets: [{ format: HDR, blend }] }, primitive: { topology: topo, cullMode: cull }, depthStencil: depth, multisample: many })
+    const mk = (m, buffers, { blend, depth = ds(), cull = 'none', topo = 'triangle-list', layout = L, fs = 'fs', many = ms, writeMask = 15 } = {}) => d.createRenderPipeline({ layout, vertex: { module: m, entryPoint: 'vs', buffers }, fragment: { module: m, entryPoint: fs, targets: [{ format: HDR, blend, writeMask }] }, primitive: { topology: topo, cullMode: cull }, depthStencil: depth, multisample: many })
     const one = { count: 1 }, over = { depth: ds(false), layout: LT, many: one }, deep = (n) => this.mod('common', 'light', 'deep', n)
-    const geo = [{ arrayStride: 40, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'snorm8x4' }, { shaderLocation: 2, offset: 16, format: 'unorm16x4' }, { shaderLocation: 3, offset: 24, format: 'float32x4' }] }, v4(3, 48, 4)]
+    const geo = [{ arrayStride: 20, attributes: ['unorm16x4', 'snorm16x2', 'unorm8x4', 'unorm10-10-10-2'].map((format, i) => ({ shaderLocation: i, offset: [0, 8, 12, 16][i], format })) }, v4(3, 48, 4), { ...v4(2, 0, 7), arrayStride: 0 }] // a stride of nothing: one box for the whole draw
     const mm = this.mod('common', 'light', 'mesh')
     const tm = this.mod('common', 'light', 'terrain'), sm = this.mod('common', 'light', 'sky')
     this.P = {
-      terrain: mk(tm, [v4(1, 16)], { cull: 'back' }), mesh: mk(mm, geo), grass: mk(this.mod('common', 'light', 'grass'), []), sky: mk(sm, [], { depth: ds(false, 'less-equal') }),
+      terrain: mk(tm, [v4(1, 16)], { cull: 'back' }), mesh: mk(mm, geo), grass: mk(this.mod('common', 'light', 'grass'), [v4(1, 16)]), sky: mk(sm, [], { depth: ds(false, 'less-equal') }), ...(this.q.msaa > 1 ? { out: mk(mm, geo, { fs: 'fsOut' }), in: mk(mm, geo, { fs: 'fsIn' }) } : {}),
       water: mk(deep('water'), [], over), decal: mk(deep('decal'), [v4(2, 32)], { ...over, blend: pre }), part: mk(deep('particle'), [v4(3, 48)], { ...over, blend: pre }), arc: mk(deep('arc'), [v4(3, 48)], { ...over, blend: add }),
     }
+    const see = { layout: L, many: one }, ghost = { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } }
+    this.PG ??= { front: mk(mm, geo, { ...see, fs: 'fsNone', writeMask: 0 }), skin: mk(mm, geo, { ...see, fs: 'fsGhost', blend: ghost, depth: ds(false, 'equal') }), wind: mk(mm, geo, { ...see, fs: 'fsGhost', blend: ghost, depth: ds(false, 'less-equal') }) }
     if (this.q.mirror) this.PM ??= { mesh: mk(mm, geo, { fs: 'fsPlain', many: one }), terrain: mk(tm, [v4(1, 16)], { fs: 'fsPlain', cull: 'front', many: one }), sky: mk(sm, [], { depth: ds(false, 'less-equal'), many: one }) }
     if (this.P1) return
     this.P1 = {
-      shadow: d.createRenderPipeline({ layout: L0, vertex: { module: this.mod('common', 'light', 'mesh'), entryPoint: 'vsShadow', buffers: geo }, primitive: { cullMode: 'none' }, depthStencil: ds(true, 'less', { depthBias: 2, depthBiasSlopeScale: 2 }) }),
+      ...Object.fromEntries([['shadow', 'vsShadow'], ['farShadow', 'vsFar']].map(([k, entryPoint]) => [k, d.createRenderPipeline({ layout: L0, vertex: { module: mm, entryPoint, buffers: geo }, depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 1, depthBiasSlopeScale: 1.2 } })])),
       splat: d.createRenderPipeline({ layout: L0, vertex: { module: this.mod('common', 'splat'), entryPoint: 'vs', buffers: [{ arrayStride: 24, stepMode: 'instance', attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x4' }, { shaderLocation: 1, offset: 16, format: 'float32x2' }] }] }, fragment: { module: this.mod('common', 'splat'), entryPoint: 'fs', targets: [{ format: HDR, blend: add }] } }),
     }
     const am = this.mod('common', 'light', 'air'), LA = d.createPipelineLayout({ bindGroupLayouts: [this.l0, this.l1, this.lAir] }), air = (e, ...f) => d.createRenderPipeline({ layout: LA, vertex: { module: am, entryPoint: 'vs' }, fragment: { module: am, entryPoint: e, targets: f.map((format) => ({ format })) } })
     this.PA = { look: air('look', 'rg16float', HDR), across: air('across', 'rg16float', HDR), along: air('along', 'rg16float', HDR), join: air('join', HDR) }
     { const m = this.mod('flat'); this.PF = d.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [] }, depthStencil: ds(true, 'always') }) }
     const pm = this.mod('post'), vs = GPUShaderStage.FRAGMENT
-    this.pl = d.createBindGroupLayout({ entries: [{ binding: 0, visibility: vs, texture: {} }, { binding: 1, visibility: vs, sampler: {} }, { binding: 2, visibility: vs, texture: {} }, { binding: 3, visibility: vs, buffer: {} }] })
+    this.pl = d.createBindGroupLayout({ entries: [{ binding: 0, visibility: vs, texture: {} }, { binding: 1, visibility: vs, sampler: {} }, { binding: 2, visibility: vs, texture: {} }, { binding: 3, visibility: vs, buffer: {} }, { binding: 4, visibility: vs, texture: {} }] })
     const post = (e, format, blend) => d.createRenderPipeline({ layout: d.createPipelineLayout({ bindGroupLayouts: [this.pl] }), vertex: { module: pm, entryPoint: 'vs' }, fragment: { module: pm, entryPoint: e, targets: [{ format, blend }] } })
-    this.P2 = { first: post('first', HDR), down: post('down', HDR), up: post('upf', HDR, add), comp: post('composite', this.fmt) }
+    this.P2 = { first: post('first', HDR), down: post('down', HDR), up: post('upf', HDR, add), meter: post('meter', HDR), comp: post('composite', this.fmt), tidy: post('tidy', this.fmt) }
+    this.eyes = [0, 1].map(() => d.createTexture({ size: [1, 1], format: HDR, usage: T.TEXTURE_BINDING | T.RENDER_ATTACHMENT }))
     const dm = this.mod('digits')
     this.P3 = d.createRenderPipeline({ layout: 'auto', vertex: { module: dm, entryPoint: 'vs', buffers: [v4(2, 32)] }, fragment: { module: dm, entryPoint: 'fs', targets: [{ format: this.fmt, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one' } } }] } })
     this.rb = d.createBuffer({ size: 16, usage: U.UNIFORM | U.COPY_DST })
@@ -116,13 +142,73 @@ export class Renderer {
     this.gFlat = this.q.msaa > 1 ? grp(this.PF.getBindGroupLayout(0), vw(this.dep)) : null
     this.gLook = grp(this.lAir, dv, this.white, this.clear, this.white); if (this.airA) { this.gAcross = grp(this.lAir, dv, vw(this.airA[0]), vw(this.airA[1]), this.white); this.gAlong = grp(this.lAir, dv, vw(this.airB[0]), vw(this.airB[1]), this.white) }
     this.gJoin = grp(this.lAir, dv, this.airA ? vw(this.airA[0]) : this.white, this.airA ? vw(this.airA[1]) : this.clear, vw(this.hdr))
-    const bg = (a, b) => d.createBindGroup({ layout: this.pl, entries: [{ binding: 0, resource: a.createView() }, { binding: 1, resource: this.clp }, { binding: 2, resource: b.createView() }, { binding: 3, resource: { buffer: this.pu } }] })
+    const bg = (a, b, eye = 0) => d.createBindGroup({ layout: this.pl, entries: [{ binding: 0, resource: a.createView() }, { binding: 1, resource: this.clp }, { binding: 2, resource: b.createView() }, { binding: 3, resource: { buffer: this.pu } }, { binding: 4, resource: this.eyes[eye].createView() }] })
+    this.ldr = this.q.msaa > 1 ? null : t(this.fmt, 1, T.RENDER_ATTACHMENT | T.TEXTURE_BINDING); if (this.ldr) this.old.push(this.ldr)
     const spare = this.dummy ??= t(HDR, 1, T.TEXTURE_BINDING, [1, 1])
-    this.dn = [this.full, ...this.mips.slice(0, -1)].map((s) => bg(s, spare)); this.ub2 = this.mips.slice(1).map((s) => bg(s, spare)); this.cb = bg(this.full, this.mips[0])
+    this.dn = [this.full, ...this.mips.slice(0, -1)].map((s) => bg(s, spare)); this.ub2 = this.mips.slice(1).map((s) => bg(s, spare)); this.cb = [0, 1].map((i) => bg(this.full, this.mips[0], i)); this.mb = [0, 1].map((i) => bg(this.mips.at(-1), spare, 1 - i)); this.tb = this.ldr && bg(this.ldr, spare)
     d.queue.writeBuffer(this.rb, 0, new Float32Array([w, h, 1 / w, 1 / h]))
   }
-  uploadTile(sim, slot) { const q = this.dev.queue, o = [(slot % 16) * 32, (slot >> 4) * 32]; [this.h0, this.a0, this.s0].forEach((texture, i) => q.writeTexture({ texture, origin: o }, sim.u32(sim.tile[i]), { bytesPerRow: 128 }, [32, 32])) }
-  uploadFar(sim) { [this.h1, this.a1, this.s1].forEach((texture, i) => this.dev.queue.writeTexture({ texture }, sim.u32(sim.far[i]), { bytesPerRow: 2048 }, [512, 512])) }
+  uploadTile(sim, slot) {
+    const q = this.dev.queue, o = [(slot % 16) * 32, (slot >> 4) * 32]; [this.h0, this.a0, this.s0].forEach((texture, i) => q.writeTexture({ texture, origin: o }, sim.u32(sim.tile[i]), { bytesPerRow: 128 }, [32, 32]))
+    // Remember, for each 4 m patch, whether anything grows there and how high it lies: grass patches are chosen from this.
+    const h = sim.f32(sim.tile[0]), a = sim.u32(sim.tile[1]), M = this.lawn ??= new Float32Array(128 * 128 * 3)
+    for (let v = 0; v < 8; v++) for (let u = 0; u < 8; u++) { let g = 0, lo = 1e9, hi = -1e9; for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { const k = (v * 4 + y) * 32 + u * 4 + x; g = Math.max(g, a[k] >>> 24); lo = Math.min(lo, h[k]); hi = Math.max(hi, h[k]) } const m = (((o[1] >> 2) + v) * 128 + (o[0] >> 2) + u) * 3; M[m] = g; M[m + 1] = lo; M[m + 2] = hi }
+  }
+  uploadFar(sim) {
+    [this.h1, this.a1, this.s1].forEach((texture, i) => this.dev.queue.writeTexture({ texture }, sim.u32(sim.far[i]), { bytesPerRow: 2048 }, [512, 512]))
+    const u = new ArrayBuffer(192), f = new Float32Array(u); sim.catalog().regions.forEach((r, i) => f.set([r.x, r.z], i * 4)); new Uint32Array(u)[44] = sim.seed; this.dev.queue.writeBuffer(this.landU, 0, u); this.surveyed = 0; this.farAt = null
+  }
+  /** Patches of grass in view, nearest detail first: [x, z, blades, corners per blade]. Fewer blades the farther away. */
+  selectLawn(pl, eye) {
+    const R = this.q.grass, N = this.q.blades, D0 = 9, out = [[], [], [], [], [], [], []], n = Math.ceil(R / 4), cx = Math.floor(eye[0] / 4), cz = Math.floor(eye[2] / 4); if (!R || !this.lawn) return { data: new Float32Array(0), runs: [] }
+    for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {
+      const m = (((cz + j) & 127) * 128 + ((cx + i) & 127)) * 3, lo = this.lawn[m + 1], hi = this.lawn[m + 2] + 1; if (this.lawn[m] < 6) continue
+      const x = (cx + i) * 4, z = (cz + j) * 4, dx = Math.max(x - eye[0], 0, eye[0] - x - 4), dy = Math.max(lo - eye[1], 0, eye[1] - hi), dz = Math.max(z - eye[2], 0, eye[2] - z - 4), d = Math.hypot(dx, dy, dz); if (d > R) continue
+      let s = true; for (let k = 0; k < 4 && s; k++) { const o = k * 4; s = pl[o] * (pl[o] > 0 ? x + 4.6 : x - .6) + pl[o + 1] * (pl[o + 1] > 0 ? hi : lo) + pl[o + 2] * (pl[o + 2] > 0 ? z + 4.6 : z - .6) + pl[o + 3] > 0 } if (!s) continue
+      const want = Math.min(1, (D0 / Math.max(d, 1)) ** 1.35); let c = 0; while (c < 6 && want <= 0.62 ** (c + 1)) c++; if (out[c].length < 2400) out[c].push(x, z, Math.ceil(N * 0.62 ** c), c < 2 ? 7 : c < 4 ? 5 : 3)
+    }
+    const data = new Float32Array(out.reduce((a, o) => a + o.length, 0)), runs = []; let at = 0; for (const o of out) if (o.length) { data.set(o, at); runs.push([o[2] * this.bladeAt[o[3]][1], o.length / 4, at / 4, this.bladeAt[o[3]][0]]); at += o.length } return { data, runs }
+  }
+  /** Take whatever stands between the lens and the hero out of the solid lists; `fsGhost` draws it see-through. Only scenery,
+   *  colossi and creatures near the lens can be in the way, so this looks at a few hundred rows, never at the horde. */
+  selectGhosts(I, bins, eye, p) {
+    const G = this.ghostC ??= new Float32Array(400 * 12), r = [p[0] - eye[0], p[1] + 1.3 - eye[1], p[2] - eye[2]], h2 = r[0] * r[0] + r[2] * r[2] || 1, L = Math.hypot(...r), runs = []; let at = 0
+    const scan = (b, slack) => {
+      const first = bins[b * 2], n = bins[b * 2 + 1], t = this.rows[b], start = at
+      for (let k = 0; k < n && at < 400; k++) {
+        const o = (first + k) * 12, dx = I[o] - eye[0], dz = I[o + 2] - eye[2], s = I[o + 4], w = t.wide * s, u = clamp((dx * r[0] + dz * r[2]) / h2, 0, 0.93); if (I[o + 9] < -0.5) continue
+        const off = Math.hypot(dx - r[0] * u, dz - r[2] * u); if (off > w + slack) continue
+        const y = eye[1] + r[1] * u, top = I[o + 1] + t.tall * s; if (y - 0.4 > top || Math.hypot(dx, dz) > L + w) continue
+        const way = clamp((w + slack - off) / slack, 0, 1) * clamp((top + 0.4 - y) / 0.8, 0, 1); if (way < 0.02) continue
+        const z = I[o + 6], see = way * way * (3 - 2 * way); G.set(I.subarray(o, o + 12), at * 12); G[at * 12 + 6] = z < 0 ? -2 * Math.max(1, Math.round(-z * 64)) - see : see; I[o + 4] = 0; at++
+      }
+      if (at > start) runs.push([b, start, at - start])
+    }
+    for (let b = PROPS; b < BINS; b++) if (b % 3 < 2) scan(b, 1.6); for (let b = 26 * 3; b < 34 * 3; b++) scan(b, 1.6); for (let b = 0; b < 26 * 3; b += 3) scan(b, 0.5)
+    // Tornadoes and thrown crescents are mostly holes, so they are always drawn see-through.
+    for (const m of this.airy) for (let b = m * 3; b < m * 3 + 3; b++) { const first = bins[b * 2], n = Math.min(bins[b * 2 + 1], 400 - at); if (n < 1) continue; for (let k = 0; k < n; k++) { const o = (first + k) * 12; G.set(I.subarray(o, o + 12), (at + k) * 12); I[o + 4] = 0 } runs.push([b, at, n]); at += n }
+    return { data: G, n: at, runs }
+  }
+  /** Whatever is about to change its level of detail leaves the solid lists and is drawn as both models at once, sharing each
+   *  pixel's samples. The simulation switches at a fixed distance per metre of height; the height it goes by is learnt from
+   *  the nearest thing seen past a switch. Distant bins, where most of the horde is, are only looked at now and then. */
+  selectFades(I, bins, eye, k) {
+    const G = this.fadeC ??= new Float32Array(FADES * 12), tall = this.tallC ??= new Float32Array(BINS / 3).fill(1e9), runs = []; let at = 0
+    for (let m = 0; m < BINS / 3; m++) { if (m >= 34 && m < 59) continue
+      for (let l = 0; l < 3; l++) {
+        if (l === 2 && this.fc % 16) continue
+        const b = m * 3 + l, first = bins[b * 2], n = bins[b * 2 + 1], start = at
+        for (let j = 0; j < n; j++) {
+          const o = (first + j) * 12, s = I[o + 4]; if (!s) continue
+          const d = Math.hypot(I[o] - eye[0], I[o + 1] - eye[1], I[o + 2] - eye[2]) / (s * k); if (l && d < tall[m] * SWITCH[l - 1]) tall[m] = d / SWITCH[l - 1]
+          if (l === 2) continue; const u = (d / (tall[m] * SWITCH[l]) - 0.86) / 0.14; if (u <= 0 || at >= FADES) continue
+          G.set(I.subarray(o, o + 12), at * 12); G[at * 12 + 8] = Math.round(I[o + 8]) + 16 * Math.min(3, 1 + Math.floor(u * 3)); I[o + 4] = 0; at++
+        }
+        if (at > start) runs.push([b, start, at - start])
+      }
+    }
+    return { data: G, n: at, runs }
+  }
   /** Turn burst records from the simulation into particles. */
   spawn(b, clock, share = this.q.share) {
     const P = this.partCpu, start = this.partAt, n = fill(P, start, PARTS, b, clock, share); if (!n) return; this.partAt = (start + n) % PARTS
@@ -146,18 +232,22 @@ export class Renderer {
   frame(sim, view, env, player, clock, dt) {
     this.resize(); const d = this.dev, q = d.queue, F = this.F, asp = this.w / this.h
     const cam = look(view.eye, view.at), pr = perspective(view.fov, asp, 0.25, FAR), vp = mul(pr, cam.m), pl = planes(vp)
-    const S = this.q.shadow, sd = norm(env.sun), sv = look([0, 0, 0].map((_, i) => player[i] + sd[i] * 160), player); const snap = 2 * S / this.q.map; sv.m[12] = Math.round(sv.m[12] / snap) * snap; sv.m[13] = Math.round(sv.m[13] / snap) * snap
-    F.set(vp, 0); F.set(invert(vp), 16); F.set(mul(ortho(S, S, 1, 340), sv.m), 32)
+    const S = this.q.shadow, W = this.q.far, m = this.q.map, sd = norm(env.sun), sunView = (c, s, back) => { const v = look(c.map((x, i) => x + sd[i] * back), c), t = 2 * s / m; v.m[12] = Math.round(v.m[12] / t) * t; v.m[13] = Math.round(v.m[13] / t) * t; return mul(ortho(s, s, 1, back * 2.12), v.m) }
+    // The wide sun map looks ahead of the lens and holds scenery, so a few frames old is as good as new.
+    const fresh = W && (!this.farAt || this.fc % 3 === 0 || Math.hypot(player[0] - this.farAt[0], player[2] - this.farAt[1]) > 12); if (fresh) { const f = norm([view.at[0] - view.eye[0], 0, view.at[2] - view.eye[2]]); this.farAt = [player[0], player[2]]; this.farM = sunView([player[0] + f[0] * W * 0.62, player[1], player[2] + f[2] * W * 0.62], W, 472) }
+    F.set(vp, 0); F.set(invert(vp), 16); F.set(sunView(player, S, 160), 32); if (W) F.set(this.farM, 160)
     F.set([...view.eye, clock], 48); F.set([...player, env.dread], 52); F.set([...sd, env.night], 56); F.set([...env.sunCol, env.solid ? 2 : 1], 60); F.set([...env.top, 1], 64); F.set([...env.low, 1], 68); F.set([...env.fog, env.fogD], 72); F.set([...env.amb, env.eclipse], 76)
     F.set([...cam.x, asp], 80); F.set([...cam.y, env.hurt], 84); F.set([SPLAT, env.exposure, this.q.grass ? 1 : 0, env.wind], 88); F.set([this.w, this.h, 1 / this.w, 1 / this.h], 92); F.set([...env.sea, this.q.grass || 1], 96)
+    this.gust = (this.gust ?? 0) + dt * (0.7 + env.wind * 0.8); F.set([S, 2 * S / m, W, 338.2], 176); F.set([0.83, 0.56, this.gust, clock * 5.5], 180); F.set([env.cover ?? 0.5, env.shade ?? 0.4, env.aurora ?? 0, env.nebula ?? 0], 184); F.set([this.q.blades, 9, this.q.grass, this.q.clouds], 188)
     const mirror = this.q.mirror && view.eye[1] > 0.3 && this.waterSeen(sim, pl, player, clock)
     F[103] = (sim.calm ?? 1) * (1 - .3 * env.night); F.set([this.q.detail, this.q.taps, mirror ? 1 : 0, 0], 156); q.writeBuffer(this.ub, 0, F)
     if (mirror) { // the same world through a lens under the water
       const M = this.F2; M.set(F); for (let c = 0; c < 4; c++) M[4 + c] = -F[4 + c]; for (let c = 0; c < 4; c++) M[16 + c * 4 + 1] = -F[16 + c * 4 + 1]; M[49] = -F[49]; M[159] = 1; q.writeBuffer(this.vub, 0, M)
     }
-    q.writeBuffer(this.pu, 0, new Float32Array([env.exposure, env.bloom ?? 0.11, env.dread, env.hurt, ...env.grade, env.sat, clock, asp, env.eclipse, env.low_hp]))
-    const n = sim.draw([...pl, ...view.eye, this.q.lod * (0.9 / view.fov), S, player[0], player[2], this.q.crowd]); q.writeBuffer(this.inst, 0, sim.f32(sim.inst), 0, n * 12)
-    const bins = sim.u32(sim.bins).slice(), tl = this.selectTiles(pl, view.eye, player[1]); q.writeBuffer(this.tiles, 0, tl)
+    q.writeBuffer(this.pu, 0, new Float32Array([env.exposure, env.bloom ?? 0.11, env.dread, env.hurt, ...env.grade, env.sat, clock, asp, env.eclipse, env.low_hp, ...this.pupil(player, dt), 0, 0]))
+    const n = sim.draw([...pl, ...view.eye, this.q.lod * (0.9 / view.fov), S, player[0], player[2], this.q.crowd]); const I = sim.f32(sim.inst), bins = sim.u32(sim.bins).slice(), gh = env.solid ? { n: 0, runs: [] } : this.selectGhosts(I, bins, view.eye, player); const fd = this.q.msaa > 1 && !env.solid ? this.selectFades(I, bins, view.eye, this.q.lod * (0.9 / view.fov)) : { n: 0, runs: [] }; if (fd.n) q.writeBuffer(this.fadeB, 0, fd.data, 0, fd.n * 12); q.writeBuffer(this.inst, 0, I, 0, n * 12); if (gh.n) q.writeBuffer(this.ghostB, 0, gh.data, 0, gh.n * 12)
+    const lawn = this.selectLawn(pl, view.eye); if (lawn.data.length) q.writeBuffer(this.lawnB, 0, lawn.data)
+    const tl = this.selectTiles(pl, view.eye, player[1]); q.writeBuffer(this.tiles, 0, tl)
     const dec = sim.decals().slice(); q.writeBuffer(this.dec, 0, dec)
     const lights = sim.drain(2).slice(); q.writeBuffer(this.lightB, 0, lights)
     // Arcs live a few frames; beams get a body from their decal.
@@ -167,8 +257,12 @@ export class Renderer {
     const an = Math.min(A.length / 12, 4000); if (an) q.writeBuffer(this.arcB, 0, new Float32Array(A), 0, an * 12)
     const ts = (a, b) => (this.qs ? { timestampWrites: { querySet: this.qs, beginningOfPassWriteIndex: a, endOfPassWriteIndex: b } } : {})
     const e = d.createCommandEncoder(); let draws = 0, tris = 0
-    const meshes = (p, at, coarser = 0) => { p.setVertexBuffer(0, this.vb); p.setVertexBuffer(1, this.inst); p.setIndexBuffer(this.ib, 'uint32'); for (let i = 0; i < 294; i++) { const c = bins[(at + i) * 2 + 1]; if (c) { const t = this.table[coarser ? i - i % 3 + Math.min(2, i % 3 + coarser) : i]; p.drawIndexed(t.count, c, t.first, t.base, bins[(at + i) * 2]); draws++; tris += c * t.count / 3 } } }
-    { const p = e.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: this.shadow.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' }, ...ts(0, 1) }); p.setPipeline(this.P1.shadow); p.setBindGroup(0, this.b0); meshes(p, 294); p.end() }
+    const put = (p, k, c, first) => { const t = this.rows[k]; p.setVertexBuffer(2, this.boxB, k * 32); p.drawIndexed(t.count, c, t.first, t.base, first); draws++; tris += c * t.count / 3 }
+    const meshes = (p, at, coarser = 0, from = 0) => { p.setVertexBuffer(0, this.vb); p.setVertexBuffer(1, this.inst); p.setIndexBuffer(this.ib, 'uint16'); for (let i = from; i < BINS; i++) { const c = bins[(at + i) * 2 + 1]; if (c) put(p, coarser < 0 ? (i % 3 ? i - i % 3 + 2 : i) : i - i % 3 + Math.min(2, i % 3 + coarser), c, bins[(at + i) * 2]) } }
+    if (this.surveyed != null) { if (!this.surveyed) this.survey(e, [0, 1, 2], sd); else if (this.surveyed % 24 === 0) this.survey(e, [2], sd); this.surveyed++ }
+    const sunPass = (view, pipe, x, from) => { const p = e.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' }, ...x }); p.setPipeline(pipe); p.setBindGroup(0, this.b0); from == null ? meshes(p, BINS, -1) : meshes(p, 0, 2, from); p.end() }
+    sunPass(this.shNear, this.P1.shadow, ts(0, 1)); if (fresh) sunPass(this.shFar, this.P1.farShadow, {}, PROPS)
+    { const p = e.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: this.shadowLo.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } }); p.setPipeline(this.haloP); p.setBindGroup(0, this.haloG); p.draw(3); p.end() }
     { const p = e.beginRenderPass({ colorAttachments: [{ view: this.splat.createView(), loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' }] }); if (lights.length) { p.setPipeline(this.P1.splat); p.setBindGroup(0, this.b0); p.setVertexBuffer(0, this.lightB); p.draw(6, Math.min(2000, lights.length / 6)) } p.end() }
     if (mirror) {
       const p = e.beginRenderPass({ colorAttachments: [{ view: this.mir.createView(), loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' }], depthStencilAttachment: { view: this.mirD.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' }, ...ts(8, 9) })
@@ -179,8 +273,9 @@ export class Renderer {
       const p = e.beginRenderPass({ colorAttachments: [{ view: (this.ms ?? this.hdr).createView(), resolveTarget: this.ms ? this.hdr.createView() : undefined, loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: this.ms ? 'discard' : 'store' }], depthStencilAttachment: { view: this.dep.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' }, ...ts(2, 3) })
       p.setBindGroup(0, this.b0); p.setBindGroup(1, this.b1)
       p.setPipeline(this.P.mesh); meshes(p, 0)
+      if (fd.n) { p.setVertexBuffer(1, this.fadeB); for (const [pipe, on] of [[this.P.out, 0], [this.P.in, 1]]) { p.setPipeline(pipe); for (const [b, at, c] of fd.runs) put(p, b + on, c, at) } }
       p.setPipeline(this.P.terrain); p.setVertexBuffer(0, this.tiles); p.setIndexBuffer(this.tib, 'uint16'); p.drawIndexed(6144, tl.length / 4); tris += tl.length / 4 * 2048
-      if (this.q.grass) { p.setPipeline(this.P.grass); p.draw(27, 190 * 190); tris += 190 * 190 * 9 }
+      if (lawn.runs.length) { p.setPipeline(this.P.grass); p.setVertexBuffer(0, this.lawnB); p.setIndexBuffer(this.gib, 'uint16'); for (const [v, c, at, from] of lawn.runs) { p.drawIndexed(v, c, from, 0, at); draws++; tris += v * c / 3 } }
       p.setPipeline(this.P.sky); p.draw(3)
       p.end()
     }
@@ -197,17 +292,26 @@ export class Renderer {
       if (an) { p.setPipeline(this.P.arc); p.setVertexBuffer(0, this.arcB); p.draw(84, an) }
       p.end()
     }
+    if (gh.n) {
+      const p = e.beginRenderPass({ colorAttachments: [{ view: this.full.createView(), loadOp: 'load', storeOp: 'store' }], depthStencilAttachment: { view: this.dep1.createView(), depthLoadOp: 'load', depthStoreOp: 'store' } })
+      p.setBindGroup(0, this.b0); p.setBindGroup(1, this.b1); p.setVertexBuffer(0, this.vb); p.setVertexBuffer(1, this.ghostB); p.setIndexBuffer(this.ib, 'uint16')
+      const airy = (r) => this.airy.includes(r[0] / 3 | 0); for (const [pipe, want] of [[this.PG.front, false], [this.PG.skin, false], [this.PG.wind, true]]) { p.setPipeline(pipe); for (const r of gh.runs) if (airy(r) === want) put(p, r[0], r[2], r[1]) } p.end()
+    }
     const pass = (view, pipe, bg, load = 'clear', x = {}) => { const p = e.beginRenderPass({ colorAttachments: [{ view, loadOp: load, clearValue: [0, 0, 0, 1], storeOp: 'store' }], ...x }); p.setPipeline(pipe); p.setBindGroup(0, bg); p.draw(3); return p }
     this.mips.forEach((m, i) => pass(m.createView(), i ? this.P2.down : this.P2.first, this.dn[i], 'clear', i ? {} : ts(4, 5)).end())
+    this.lid = 1 - (this.lid ?? 0); pass(this.eyes[this.lid].createView(), this.P2.meter, this.mb[this.lid]).end()
     for (let i = this.mips.length - 2; i >= 0; i--) pass(this.mips[i].createView(), this.P2.up, this.ub2[i], 'load').end()
-    const last = pass(this.ctx.getCurrentTexture().createView(), this.P2.comp, this.cb, 'clear', ts(6, 7))
+    const out = this.ctx.getCurrentTexture().createView(); if (this.ldr) pass(this.ldr.createView(), this.P2.comp, this.cb[this.lid]).end()
+    const last = this.ldr ? pass(out, this.P2.tidy, this.tb, 'clear', ts(6, 7)) : pass(out, this.P2.comp, this.cb[this.lid], 'clear', ts(6, 7))
     const dn = this.layoutNumbers(vp, dt); if (dn) { last.setPipeline(this.P3); last.setBindGroup(0, this.digBG); last.setVertexBuffer(0, this.digB); last.draw(6, dn) }
     last.end()
-    const time = this.qs && !this.busy && (this.fc = (this.fc ?? 0) + 1) % 20 === 0; if (time) { e.resolveQuerySet(this.qs, 0, 14, this.qr, 0); e.copyBufferToBuffer(this.qr, 0, this.qb, 0, 128) }
+    this.fc = (this.fc ?? 0) + 1; const time = this.qs && !this.busy && this.fc % 20 === 0; if (time) { e.resolveQuerySet(this.qs, 0, 14, this.qr, 0); e.copyBufferToBuffer(this.qr, 0, this.qb, 0, 128) }
     q.submit([e.finish()])
     if (time) { this.busy = true; this.qb.mapAsync(GPUMapMode.READ).then(() => { const t = new BigUint64Array(this.qb.getMappedRange()), ms = (a, b) => Math.max(0, Number(t[b] - t[a]) / 1e6); this.gpuMs = { shadow: ms(0, 1), mirror: mirror ? ms(8, 9) : 0, main: ms(2, 3), air: this.airA ? ms(10, 11) : 0, clear: ms(12, 13), post: ms(4, 7), total: ms(0, 7) }; this.qb.unmap(); this.busy = false }).catch(() => {}) }
     this.stats = { instances: n, draws, tris, tiles: tl.length / 4, arcs: an, lights: lights.length / 6 }; this.vp = vp
   }
+  /** How fast the eye may adjust this frame, and to what. Somewhere new, at once; otherwise over a second or two. */
+  pupil(p, dt) { const o = this.stood, jump = !o || Math.hypot(p[0] - o[0], p[2] - o[1]) > 40; this.stood = [p[0], p[2]]; this.wake = jump ? 6 : Math.max(0, (this.wake ?? 0) - 1); return [this.wake ? 1 : 1 - Math.exp(-dt * 1.4), 0.115] }
   layoutNumbers(vp, dt) {
     const o = []; const unit = this.h / 900
     this.nums = this.nums.filter((n) => (n.t += dt) < (n.crit ? 0.9 : 0.62))

@@ -45,7 +45,8 @@ fn spokes(q: vec2f, r: f32, th: f32, n: f32, seed: f32, thin: f32) -> f32 {
         case 4: { let tooth = abs(fract(th * v.a.z * 0.42) - 0.5) * 1.5; let e = smoothstep(0.0, 0.12, back - tooth * 0.9 + 0.1) * smoothstep(2.6, 0.2, back); c = vec3f(0.05, 0.035, 0.015) * e + tint * band(back, tooth * 0.9, 0.16) * 0.9; a = e * 0.75; }
         case 6: { let tooth = step(0.5, fract(th * floor(v.a.z * 1.6 + 6.0) / 6.2832)) * 0.34; c = tint * band(back, 0.42 + tooth, 0.10 + px / m) * 2.2 + tint * band(back, 1.3, 0.35) * 0.35; a = smoothstep(1.6, 0.4, back) * step(0.2, back) * 0.25; }
         case 7: { let n = vnoise(vec2f(th * 6.0, back - t * 3.0)); let e = smoothstep(3.0, 0.0, back + n * 1.6) * step(0.0, back); c = tint * e * (0.25 + n * 0.8); a = e * 0.2; }
-        default: { let spark = step(0.86, hash2(vec2f(floor(th * 22.0), floor(back * 2.0) + floor(t * 9.0)))); c = tint * band(back, 0.25, 0.16 + px / m) * 2.6 + vec3f(1.0) * band(back, 0.25, 0.06 + px / m) + tint * smoothstep(4.0, 0.0, back) * step(0.0, back) * (0.12 + spark * 1.2); }
+        default: { let hop = floor(t * 18.0); let jag = (vnoise(vec2f(th * 9.0, hop)) - 0.5) * 1.5 + (vnoise(vec2f(th * 31.0, hop + 7.0)) - 0.5) * 0.6; let two = (vnoise(vec2f(th * 13.0, hop + 3.0)) - 0.5) * 2.2; // two crooked threads that jump
+        c = tint * band(back + jag, 0.4, 0.16 + px / m) * 2.4 + vec3f(1.0) * band(back + jag, 0.4, 0.05 + px / m) + tint * band(back + two, 1.2, 0.09 + px / m) * 1.3 + tint * smoothstep(4.0, 0.0, back) * step(0.0, back) * 0.14; }
       }
       c *= fade; a *= fade;
     }
@@ -88,9 +89,10 @@ fn spokes(q: vec2f, r: f32, th: f32, n: f32, seed: f32, thin: f32) -> f32 {
       c = (vec3f(0.6, 0.75, 0.85) * streak * 0.55 + tint * frost * 0.35 + (tint + 0.3) * band(r, 0.985, 0.05 * m + px) * 0.7) * k; a = smoothstep(0.3, 1.0, r) * step(r, 1.0) * 0.26 + streak * 0.25;
     }
     case 7: {
-      let on = step(fract(th / 6.2832 + 0.25), pr); let tick = step(0.55, fract((th + v.b.z) * 3.8197));
+      // How far along: an arc that grows round the rim behind a bright head, and light rising from the middle. No wedge, so no straight edge.
+      let turn = fract(th / 6.2832 + 0.25); let on = select(smoothstep(0.0, 0.012, turn) * (1.0 - smoothstep(pr - 0.012, pr, turn)), 1.0, pr > 0.995) * step(0.001, pr); let head = exp(-pow(abs(turn - pr) * 26.0, 2.0)) * step(0.001, pr) * step(pr, 0.995); let tick = step(0.55, fract((th + v.b.z) * 3.8197));
       let tri = abs(cos((th - v.b.z * 1.7) * 1.5)) * r;
-      c = tint * (band(r, 0.98, 0.014) * 1.2 + band(r, 0.89, 0.03) * tick * 0.8 + band(tri, 0.42, 0.012) * step(r, 0.84) * 0.7 + band(r, 0.93, 0.05) * on * 3.0 + smoothstep(1.0, 0.0, r) * 0.1 + step(r, 1.0) * on * 0.12);
+      c = tint * (band(r, 0.98, 0.014) * 1.2 + band(r, 0.89, 0.03) * tick * 0.8 + band(tri, 0.42, 0.012) * step(r, 0.84) * 0.7 + band(r, 0.93, 0.05) * (on * 2.2 + head * 3.0) + smoothstep(1.0, 0.0, r) * (0.08 + 0.22 * pr) + smoothstep(pr + 0.05, pr - 0.25, r) * smoothstep(1.0, 0.8, r) * 0.05);
       a = step(r, 1.0) * 0.18;
     }
     case 8: { let y = abs(q.y); let g = smoothstep(0.0, 0.1, pr) * smoothstep(1.0, 0.9, pr); let fl = 0.7 + 0.3 * vnoise(vec2f(q.x * v.b.w * 1.4 - t * 30.0, y * 4.0)); let e = smoothstep(1.0, 0.92, q.x) * smoothstep(0.0, 0.04, q.x); c = tint * (exp(-y * 4.0) * 0.28 + exp(-y * y * 90.0) * 0.9) * g * fl * e * F.tint[0].w; a = exp(-y * 3.4) * 0.5 * g * e; }
