@@ -15,6 +15,11 @@ struct Frame {
   sea: vec4f,      // water colour, w = grass radius
   tint: array<vec4f, 14>,
   opt: vec4f,      // detail textures on, shadow taps, mirror available, 1 while drawing the mirror
+  far: mat4x4f,    // the sun's wider, coarser view: trees and towers out to the middle distance
+  maps: vec4f,     // half width of the near sun map, its texel, half width of the far one (0: none), depth range; metres
+  wind: vec4f,     // direction xz, how far gusts have travelled, how far clouds have
+  sky: vec4f,      // cloud cover, how much passing clouds dim the ground, aurora, nebula
+  turf: vec4f,     // blades per patch at full density, distance where thinning starts, blade reach, cloud steps
 }
 @group(0) @binding(0) var<uniform> F: Frame;
 @group(0) @binding(1) var h0t: texture_2d<f32>;
@@ -27,7 +32,9 @@ struct Frame {
 @group(0) @binding(8) var clp: sampler;
 @group(0) @binding(9) var detT: texture_2d_array<f32>; // baked surfaces: normal xy, roughness, height
 @group(0) @binding(10) var ani: sampler;
-var<private> IG: f32 = 0.5; // per-pixel dither, set by each fragment entry point
+@group(0) @binding(11) var landT: texture_2d_array<f32>; // region weights 0-3, 4-7, then 8, 9, open sky, hill sunlight
+@group(0) @binding(12) var volT: texture_3d<f32>;        // tiling 3D noise: billows, lumps, fine lumps, smooth
+var<private> IG: f32 = 0.5; // per-pixel jitter for the blurred half-resolution passes; nothing sharp may use it
 fn ign(p: vec2f) -> f32 { return fract(52.9829189 * fract(dot(floor(p), vec2f(0.06711056, 0.00583715)))); }
 
 fn hash2(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -61,19 +68,30 @@ fn height(p: vec2f) -> f32 {
 fn uvNear(p: vec2f) -> vec2f { return (p + 0.5) / 512.0; }
 fn uvFar(p: vec2f) -> vec2f { return ((p + 2048.0) / 8.0 + 0.5) / 512.0; }
 
+/// The bare sky: what fog fades into, what wet things reflect. Clouds and stars are drawn over it in sky.wgsl.
 fn skyColor(d: vec3f) -> vec3f {
-  let y = max(d.y, 0.0);
-  var c = mix(F.skyLow.rgb, F.skyTop.rgb, 1.0 - exp(-y * 4.2));
-  let s = max(dot(d, F.sun.xyz), 0.0);
-  c += F.sunCol.rgb * (pow(s, 4.0) * 0.045 + pow(s, 26.0) * 0.07) * (1.0 - F.sun.w * 0.7);
+  let y = max(d.y, 0.0); let s = max(dot(d, F.sun.xyz), 0.0); let s2 = s * s; let calm = 1.0 - F.sun.w * 0.55;
+  let side = 0.5 + 0.5 * dot(d.xz, F.sun.xz) / max(length(d.xz) * length(F.sun.xz), 0.001); let hug = exp(-y * 6.5);
+  var c = mix(F.skyLow.rgb * (0.72 + 0.42 * side), F.skyTop.rgb, 1.0 - exp(-y * 3.6));
+  c += F.sunCol.rgb * (s2 * s2 * 0.035 + pow(s, 14.0) * 0.075 + hug * side * side * side * 0.055) * calm;
   return c;
 }
 fn fogged(c: vec3f, p: vec3f) -> vec3f {
   let v = p - F.eye.xyz; let d = length(v); let dir = v / max(d, 0.001);
-  let low = exp(-max(p.y - 6.0, 0.0) * 0.012);
+  let low = exp(-max(p.y - F.player.y, 0.0) * 0.010);
   // The first hundred metres belong to the lit volumetric haze; this takes over behind it.
-  let f = 1.0 - exp(-pow(max(d - 25.0, 0.0) * F.fog.w * 0.86 * (0.55 + 0.45 * low), 1.35));
-  let s = pow(max(dot(dir, F.sun.xyz), 0.0), 6.0);
-  let fc = mix(F.fog.rgb, mix(F.skyLow.rgb, F.skyTop.rgb, 0.38) * 0.9, smoothstep(120.0, 700.0, d)) + F.sunCol.rgb * s * 0.09 * (1.0 - F.sun.w * 0.7);
-  return mix(c, fc, min(f, 0.965));
+  let f = 1.0 - exp(-pow(max(d - 40.0, 0.0) * F.fog.w * (0.45 + 0.45 * low), 1.25));
+  // Far off, everything ends up exactly the colour of the sky behind it, so the horizon has no edge.
+  let fc = mix(F.fog.rgb, skyColor(normalize(vec3f(dir.x, max(dir.y, 0.02), dir.z))), smoothstep(80.0, 520.0, d));
+  return mix(c, fc, min(f, 0.985));
+}
+/// Which land this is: region weights and what the hills do to the light.
+struct Land { a: vec4f, b: vec4f, c: vec4f }
+fn landAt(p: vec2f) -> Land { let u = uvFar(p); return Land(textureSampleLevel(landT, clp, u, 0, 0.0), textureSampleLevel(landT, clp, u, 1, 0.0), textureSampleLevel(landT, clp, u, 2, 0.0)); }
+/// The colour of growing things. Blades and the ground beyond them both use this, so neither shows where the other stops.
+fn meadow(p: vec2f, soil: vec3f, W: Land) -> vec3f {
+  let m = vnoise(p * 0.019 + 3.0) * 0.6 + vnoise(p * 0.067) * 0.4; let n = vnoise(p * 0.31 + 9.0);
+  let lush = vec3f(0.72, 1.10, 0.66); let dry = vec3f(1.95, 1.42, 0.62);
+  var c = soil * mix(lush, dry, smoothstep(0.42, 0.78, m) * (0.25 + 0.75 * W.a.x)) * (0.82 + 0.4 * n);
+  c *= mix(vec3f(1.0), vec3f(1.0, 0.86, 0.78), W.a.y); c = mix(c, vec3f(0.115, 0.055, 0.21) * (0.7 + 0.8 * m), W.b.w * 0.75); return mix(c, vec3f(0.035, 0.13, 0.125) * (0.6 + n), W.c.x * 0.7);
 }
