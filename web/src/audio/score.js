@@ -21,6 +21,8 @@ const TURNED = new Map(), turned = (f, how, odd) => {
   TURNED.set(id, g = c.join('')); return g
 }
 const need = Object.fromEntries(Object.entries(NEED).map(([k, v]) => [k, Object.fromEntries(v.split(' ').map((x, i) => [PARTS[i], x === '-' ? 9 : +x]))]))
+/** Chords a colossus brings with it, for the one whose line would fight the usual ones. */
+const OWN = Object.fromEntries(Object.entries(GIANT).map(([k, g]) => [k, { hunt: g.hunt && parse(g.hunt), toll: g.toll && parse(g.toll) }]))
 
 export class Score {
   constructor(eng) {
@@ -47,22 +49,22 @@ export class Score {
   after(t, f) { this.script.push({ t, f }) }
   tick(at) {
     const S = this.song; if (this.k === 0) this.onBar(at); if (this.k === this.half && this.chords.length > 1) { this.chord = this.chords[1]; this.change(at, this.barLen - this.half * this.step) }
-    this.play(at); this.k++; if (this.k >= S.steps) { this.k = 0; this.bar++ }
+    this.play(at); this.struck = this.k; this.k++; if (this.k >= S.steps) { this.k = 0; this.bar++ }
   }
   onBar(at) {
     // Danger joins at once and leaves slowly, always on a bar line.
     const lv = [.10, .24, .40, .58, .76]; let t = 0; while (t < 5 && this.heat > lv[t]) t++; if (t > this.tier) { this.tier = t; this.fall = 0 } else if (t < this.tier && this.heat < lv[this.tier - 1] - .03) { if (++this.fall >= 3) { this.tier--; this.fall = 0 } } else this.fall = 0
     if (this.mode === 'play' && this.want !== this.region && !this.boss) { this.waited++; if (this.sec === 'turn') { this.region = this.want; this.waited = 0; this.song = this.songs[this.region]; this.bpm = this.song.bpm; this.space(); this.begin('enter') } else if (this.waited > 1 && (this.bar % 4 === 3 || this.waited > 3)) { const to = this.songs[this.want]; this.key = to.key; this.sec = 'turn'; this.len = 1; this.bar = 0; this.prog = parse('Vs,V'); this.tune = []; this.air = need.turn; this.held = 0; this.lift(at) } } else { this.waited = 0; if (this.sec === 'turn') { this.key = this.song.key; this.bar = 1e9 } }
-    if (this.sec !== 'turn' && this.bar >= this.len) this.section(at)
+    if (this.bar >= this.len) this.section(at)
     this.bpm += clamp((this.song.bpm * (1 + (this.boss ? .05 : 0) + (this.tier > 3 ? .02 : 0)) - this.bpm) * .5, -6, 6)
     const c = this.chords = this.prog[this.bar % this.prog.length], S = this.song; this.half = S.steps === 14 ? 8 : S.steps === 12 && S.beat === 4 ? 8 : S.steps / 2; this.chord = c[0]
-    // A chord that stays is held, not struck again, unless somebody new has come in.
-    if (c.length === 1 && this.held > 0 && this.heldAt === this.tier) this.held--; else { let j = 1; if (c.length === 1) while (j < 4 && this.bar + j < this.len) { const q = this.prog[(this.bar + j) % this.prog.length]; if (q.length > 1 || q[0].name !== c[0].name) break; j++ } this.held = j - 1; this.heldAt = this.tier; this.change(at, c.length > 1 ? this.half * this.step : this.barLen * j) }
+    // A chord that stays is held, not struck again, unless somebody new has come in. One cut short is let go first.
+    if (c.length === 1 && this.held > 0 && this.heldAt === this.tier) this.held--; else { if (this.heldTo - this.e.time > this.barLen * this.e.sr * .5) this.e.hush(bed, bed, .35); let j = 1; if (c.length === 1) while (j < 4 && this.bar + j < this.len) { const q = this.prog[(this.bar + j) % this.prog.length]; if (q.length > 1 || q[0].name !== c[0].name) break; j++ } this.held = j - 1; this.heldAt = this.tier; this.heldTo = this.e.time + j * this.barLen * this.e.sr; this.change(at, c.length > 1 ? this.half * this.step : this.barLen * j) }
     if (this.log) this.log.push({ t: this.e.time / this.e.sr + at, bar: this.bar, sec: this.sec, tier: this.tier, region: this.region, chord: c.map((x) => x.name).join(','), bpm: this.bpm })
   }
   section(at) {
     this.i++; if (this.i >= this.form.length) { if (this.mode === 'over') { this.i = 1 } else { this.begin('again'); this.i = 0 } } const S = this.song, s = this.sec = this.form[this.i], P = S.P, was = this.air; this.bar = 0; this.held = 0; this.len = { build: 4, wake: 3, felled: 6, turn: 1, dread: 8, title: 16, title2: 16, dawn: 8 }[s] ?? 8; this.air = need[{ title: 'intro', title2: 'intro', ash: 'break', ash2: 'break', dawn: 'climax', rest: 'intro', wake: 'dread', felled: 'climax' }[s] ?? s] ?? need.groove; this.nth = (this.nth ?? 0) + 1; this.e.size = LEVEL[s] ?? 1; this.soft = this.mode === 'title' || this.mode === 'over' || s === 'rest' || s === 'title'
-    const pick = { tune: P.tune, solo: P.tune, theme: P.theme, climax: P.theme, bridge: P.bridge, break: this.passes & 1 ? P.bridge : P.theme, build: P.rise, hunt: P.hunt, dread: P.dread, toll: P.toll, title: P.theme, title2: [...P.bridge, ...P.theme], ash: parse('i,d4/0 i iv VI VI V i i'), ash2: parse('i VI iv i'), wake: parse('i i cl/0'), felled: parse('I I IV,V I I I'), dawn: DAWN, rest: DAWN }[s]; this.prog = pick ?? [P.vamp, P.tune, P.vamp, P.theme][this.vamps = ((this.vamps ?? -1) + 1) % 4]
+    const pick = { tune: P.tune, solo: P.tune, theme: P.theme, climax: P.theme, bridge: P.bridge, break: this.passes & 1 ? P.bridge : P.theme, build: P.rise, hunt: OWN[this.boss]?.hunt ?? P.hunt, dread: P.dread, toll: OWN[this.boss]?.toll ?? P.toll, title: P.theme, title2: [...P.bridge, ...P.theme], ash: parse('i,d4/0 i iv VI VI V i i'), ash2: parse('i VI iv i'), wake: parse('i i cl/0'), felled: parse('I I IV,V I I I'), dawn: DAWN, rest: DAWN }[s]; this.prog = pick ?? [P.vamp, P.tune, P.vamp, P.theme][this.vamps = ((this.vamps ?? -1) + 1) % 4]
     // This passage's own habits: how its figures turn, two or three ghost strokes, and perhaps one bar where the drums hold their breath.
     const die = (n) => Math.floor(this.rnd * n), was2 = this.way; do this.way = { ost: die(4), high: die(4), arp: die(4), ghosts: Array.from({ length: 2 + die(2) }, () => [1 + die(S.steps - 1), .14 + .12 * this.rnd, die(3)]), stop: this.rnd < .4 && this.len === 8 ? 3 : -1 }; while (was2 && this.way.ost === was2.ost && this.way.arp === was2.arp)
     this.key = this.song.key; this.cast(s); if (s === 'climax' || s === 'theme' || (s === 'groove' && was?.bass > 4)) this.land(at, s === 'climax' ? 1 : .6)
@@ -144,6 +146,6 @@ export class Score {
     }
   }
   /** The bar before something: a breath drawn in, landing exactly on the next downbeat. */
-  lift(at) { const e = this.e, L = this.barLen, W = 2.15, T = this.tier; if (T < 2 && this.sec !== 'turn') return; e.play('swell', this.sec === 'turn' ? 0 : -2, .1 + .03 * T, { bus: drum, at: at + Math.max(0, L - W), from: L < W ? 1 - L / W : 0, hall: .3, prio: 3 }) }
+  lift(at) { const e = this.e, L = this.barLen, T = this.tier, m = this.sec === 'turn' ? 0 : -2, W = 2.17 * 2 ** (-m / 12); if (T < 2 && this.sec !== 'turn') return; e.play('swell', m, .1 + .03 * T, { bus: drum, at: at + Math.max(0, L - W), from: L < W ? 1 - L / W : 0, hall: .3, prio: 3 }) }
   land(at, v) { const e = this.e, T = this.tier; if (T < 2) return; e.play('crash', 0, .13 * v * (1 + .1 * T), { bus: drum, at, hall: .35, pan: -.2, prio: 3 }); if (T > 2) { e.play('crowd', -2, .5 * v, { bus: drum, at, hall: .35, prio: 5 }); e.push('kick', .7) } if (v > .9 && T > 3) e.play('gong', 0, .16, { bus: drum, at, hall: .4, prio: 3 }) }
 }
