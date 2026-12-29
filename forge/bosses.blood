@@ -96,10 +96,11 @@ priv fn Kit.orb(mut k: Kit, c: bloodshot.V3, r: f32, f: bloodshot.V3, color: u32
     for i in 0..8 { let q: [bloodshot.V3; 2] = [c; 2]; for j in 0..2 { let a = (i + j).to_f32() * 0.7854; let y = cs(a) * 0.56; let u = sn(a) * slit * 1.35 * (if (i + j) % 2 == 1 { 0.92 } else { 1.0 }); q[j] = s.at(r * u, r * y, r * (std.f32.sqrt(1.0 - y * y - u * u) + 0.06)) }; k.flat_face([s.at(0.0, 0.0, r * 1.07), q[0], q[1]]) }
 }
 /// A tongue of fire: a flat lick, narrow at the root, fat below the middle, whipping to a point.
-priv fn Kit.tongue(mut k: Kit, p: bloodshot.V3, h: f32, r: f32, lean: bloodshot.V3, seed: u64, glow: f32 = 0.40) {
+priv fn Kit.tongue(mut k: Kit, p: bloodshot.V3, h: f32, r: f32, lean: bloodshot.V3, seed: u64, glow: f32 = 0.40, held: bool = false) {
     let was = k.part
     let at = k.pivot
-    k.on(TAIL, p)
+    // Fire in a hand goes where the hand goes; the rest is free to whip about.
+    if !held { k.on(TAIL, p) }
     let n = k.by(9, 5, 3)
     let hot = hex(0xff8c1e)
     let mid = hex(0xf23c04)
@@ -1170,7 +1171,7 @@ pub fn cindergaunt(mut k: Kit) {
     let e = elb[0]
     k.band(mixv(e, g, 0.72), g.sub(e), 0.115, 0.10, 12)
     k.links(mixv(e, g, 0.72).add(v(-0.10, -0.03, 0.0)), mixv(e, g, 0.72).add(v(-0.14, -0.56, 0.02)), 0.0, 0.036)
-    for i in 0..k.by(7, 4, 2) { let a = i.to_f32() * 0.898; let q: f32 = if i == 0 { 0.0 } else { 0.065 }; k.tongue(v(g.x + sn(a) * q, g.y + 0.05, g.z + 0.11 + cs(a) * q), if i == 0 { 0.46 } else { between(0.18, 0.34, i, 3) }, 0.055, v(sn(a) * 0.05, 0.0, -0.10 + cs(a) * 0.04), i + 30) }
+    for i in 0..k.by(7, 4, 2) { let a = i.to_f32() * 0.898; let q: f32 = if i == 0 { 0.0 } else { 0.065 }; k.tongue(v(g.x + sn(a) * q, g.y + 0.05, g.z + 0.11 + cs(a) * q), if i == 0 { 0.46 } else { between(0.18, 0.34, i, 3) }, 0.055, v(sn(a) * 0.05, 0.0, -0.10 + cs(a) * 0.04), i + 30, 0.40, true) }
     k.still()
     k.grow(11.5)
 }
