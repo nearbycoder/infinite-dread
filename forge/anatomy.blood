@@ -910,7 +910,7 @@ pub fn Kit.sails(mut k: Kit, o: bloodshot.V3, span: f32, lift: f32, bone: u32, s
             k.seal()
             for d in 0..nd + 1 {
                 let y = d.to_f32() / nd.to_f32()
-                let t = if k.lod == 2u64 { y * 0.16 } else { std.f32.pow(y, 7.0) }
+                let t = if k.lod == 2u64 { y * 0.45 } else { std.f32.pow(y, 7.0) }
                 let shade = 1.15 - 0.45 * y
                 for u in 0..nu + 1 {
                     let c = (at + d * (nu + 1) + u) * 4
