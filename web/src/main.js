@@ -13,6 +13,8 @@ import { sigil, statIcon, boonIcon, RARITY } from './sigils.js'
 import { clamp } from './math.js'
 const SHADERS = ['common', 'light', 'terrain', 'mesh', 'grass', 'sky', 'water', 'decal', 'particle', 'arc', 'splat', 'post', 'digits', 'bake', 'deep', 'air', 'flat']
 const MB = { 'creatures.glb': 4.1, 'colossi.glb': 1.2, 'heroes.glb': 2.3, 'props.glb': 4.4, 'dread.wasm': .33 }
+/** Where 'auto' starts: phones low, the rest high. It only ever steps down from there. */
+const autoQuality = () => (matchMedia('(pointer: coarse)').matches ? 'low' : 'high')
 export class Game {
   constructor(el) { this.canvas = el.canvas; this.save = load(); this.state = 'boot'; this.mode = 0; this.pop = 62; this.clock = 1; this.frame = 0; this.mood = {}; this.cam = new Camera(); this.perf = { fps: 60, sim: 0, cpu: 0 }; this.slow = 0; this.root = new URL('..', import.meta.url).href }
   async boot(progress = () => {}) {
@@ -21,14 +23,16 @@ export class Game {
     await Promise.all([document.fonts.load('700 40px "Grenze Gotisch"'), document.fonts.load('400 20px Grenze')]).catch(() => {})
     const [wasm, c, b, h, p, sh] = await Promise.all([get('dread.wasm').then((b) => WebAssembly.compile(b)), get('creatures.glb'), get('colossi.glb'), get('heroes.glb'), get('props.glb'), Promise.all(SHADERS.map((n) => fetch(`${this.root}shaders/${n}.wgsl`).then((r) => r.text())))])
     this.mod = wasm; progress(.9, 'Lighting the sky'); await 0
-    const q = this.save.settings.quality; this.auto = q === 'auto'; this.quality = this.auto ? (matchMedia('(pointer: coarse)').matches ? 'low' : 'high') : q
+    const q = this.save.settings.quality; this.auto = q === 'auto'; this.quality = this.auto ? autoQuality() : q
     this.R = new Renderer(gpu, this.canvas, Object.fromEntries(SHADERS.map((n, i) => [n, sh[i]])), packMeshes([c, b, h, p]), this.quality)
+    this.R.onShort = () => { const L = ['low', 'medium', 'high', 'ultra'], at = L.indexOf(this.quality); if (at > 0) this.R.setQuality(this.quality = L[at - 1]); else this.onFatal?.('This graphics card ran out of memory. Close other tabs and reload the page. Your save is safe.') }
+    if (this.auto) this.R.warm('medium')
     gpu.dev.lost.then((i) => { if (i.reason !== 'destroyed') this.onFatal?.('The graphics device was lost. Reload the page to carry on. Your save is safe.') })
     const s = await Sim.open(this.mod, { mode: MODE.attract }); this.cat = s.catalog(); this.audio = new Audio(this.save.settings); this.input = new Input(this.canvas, this.save.settings.binds)
   }
   async world(o) {
     const s = await Sim.open(this.mod, { ...o, refuge: this.save.refuge }); s.overview(0, 512); this.R.uploadFar(s); let k; while ((k = s.nextTile()) >= 0) this.R.uploadTile(s, k); while (s.scatter(64));
-    for (const f of this.save.fusions) s.do(DO.known, f); this.sim = s; this.places = s.places(); this.cam.at = null; this.R.nums = []; this.R.arcs = []; this.map = this.chart(s); this.h = s.hud().slice(); return s
+    for (const f of this.save.fusions) s.do(DO.known, f); this.sim = s; this.places = s.places(); this.cam.at = null; this.mood = {}; this.R.stood = null; this.R.nums = []; this.R.arcs = []; this.map = this.chart(s); this.h = s.hud().slice(); return s
   }
   /** Shaded relief of the whole world, for the map and minimap. */
   chart(s) {
@@ -57,7 +61,7 @@ export class Game {
   openSandbox() { this.state = 'pause'; this.free(); this.ui.sandbox(this.h) }
   travel(id) { if (this.sim.do(DO.travel, id)) { this.cam.at = null; this.drainTiles(256); this.resume() } }
   drainTiles(n) { let k; while (n-- > 0 && (k = this.sim.nextTile()) >= 0) this.R.uploadTile(this.sim, k) }
-  setting(k, v) { const s = this.save.settings; s[k] = v; if (['master', 'music', 'sfx'].includes(k)) this.audio.set(k, v); if (k === 'quality') { this.auto = v === 'auto'; this.quality = this.auto ? 'high' : v; this.R.setQuality(this.quality) } if (k === 'contrast') document.body.classList.toggle('contrast', v); store(s && this.save) }
+  setting(k, v) { const s = this.save.settings; s[k] = v; if (['master', 'music', 'sfx'].includes(k)) this.audio.set(k, v); if (k === 'quality') { this.auto = v === 'auto'; this.quality = this.auto ? autoQuality() : v; this.R.setQuality(this.quality); this.hold = 9; if (this.auto) this.R.warm('medium') } if (k === 'contrast') document.body.classList.toggle('contrast', v); store(s && this.save) }
   offer() { this.state = 'offer'; this.free(); this.ui.offers(this.h) }
   offerVerb(v, i = 0) { if (performance.now() - this.ui.openAt < 160 || !this.sim.do(v, i)) return; this.h = this.sim.hud().slice(); this.after() }
   choose(i) { if (this.state !== 'offer' || performance.now() - this.ui.openAt < 220) return; if (this.sim.do(DO.take, i)) { this.h = this.sim.hud().slice(); this.events(); this.after() } }
@@ -115,22 +119,23 @@ export class Game {
       this.ui.hud(h, this.frame, this.cam, raw)
     }
     const A = this.audio, calm = this.state === 'title' ? .3 : 0; A.intensity += (clamp(Math.log10(1 + h[H.heat]) / 3 + h[H.time] / 2600, 0, 1) - calm - A.intensity) * ease(.6); A.boss = [0, 1, 2].some((k) => h[H.boss + k * 6] >= 0) ? 1 : 0; A.calm = h[H.heat] < 14 ? 1 : 0
-    const p = [h[H.x], h[H.y], h[H.z]], c = performance.now()
+    const p = [h[H.x], h[H.y], h[H.z]], c = performance.now(), still = !live && this.state !== 'offer'; if (still) h[H.shake] = 0
     if (this.state === 'title') { this.cam.yaw += raw * .05; this.cam.want = 19 + 5 * Math.sin(this.clock * .13); this.cam.pitch = .33 + .12 * Math.sin(this.clock * .09) }
     const view = this.cam.update(p, this.state === 'play' ? i : null, raw, { sens: this.save.settings.sens, invert: this.save.settings.invert, shake: h[H.shake] * this.save.settings.shake * (this.state === 'title' ? .3 : 1), speed: Math.hypot(h[H.vx], h[H.vz]), crowd: this.grow = (this.grow ?? 0) + (clamp(h[H.level] / 45, 0, 1) - (this.grow ?? 0)) * ease(.25), ground: (x, z) => this.ground(x, z) })
     if (this.view) Object.assign(view, this.view)
     if (this.state === 'title' && !this.demo && innerWidth > 900) { const s = Math.sin(this.cam.yaw), q = Math.cos(this.cam.yaw), o = this.cam.dist * .26; view.eye[0] -= q * o; view.eye[2] += s * o; view.at[0] -= q * o; view.at[2] += s * o }
-    this.R.frame(s, view, { ...mood(h, H, this.clock, this.mood, ease(1.2)), ...(this.state === 'title' ? { low_hp: 0, hurt: 0 } : {}) }, p, this.clock, live ? dt : 0); P.cpu += (performance.now() - c - P.cpu) * .05
-    if (this.auto && this.state === 'play' && this.frame % 90 === 0) { const L = ['low', 'medium', 'high']; this.lagging = P.fps < 48 ? (this.lagging ?? 0) + 1 : 0; const at = L.indexOf(this.quality); if (this.lagging >= 3 && at > 0) { this.quality = L[at - 1]; this.R.setQuality(this.quality); this.lagging = 0 } }
+    // A frozen picture behind a menu needs no drawing, only a look now and then in case the menu changed something.
+    if (!still) this.hold = 30; if (this.hold-- > 0 || this.frame % 12 === 0) this.R.frame(s, view, { ...mood(h, H, this.clock, this.mood, ease(1.2)), ...(this.state === 'title' ? { low_hp: 0, hurt: 0 } : {}) }, p, this.clock, live ? dt : 0); P.cpu += (performance.now() - c - P.cpu) * .05
+    if (this.auto && this.state === 'play' && this.frame % 90 === 0) { const L = ['low', 'medium', 'high']; this.lagging = P.fps < 48 ? (this.lagging ?? 0) + 1 : 0; const at = L.indexOf(this.quality); if (this.lagging >= 3 && at > 0 && this.R.ready(L[at - 1])) { this.quality = L[at - 1]; this.R.setQuality(this.quality); this.lagging = 0 } }
     if (document.body.classList.contains('perf') && this.frame % 15 === 0) { const g = this.R.gpuMs ?? {}, r = this.R.stats; document.getElementById('perf').textContent = `${P.fps.toFixed(0)} fps  ${this.quality}  ${this.R.w}x${this.R.h}\nsim ${P.sim.toFixed(2)} ms  submit ${P.cpu.toFixed(2)} ms\ngpu ${(g.total ?? 0).toFixed(2)} ms (shadow ${(g.shadow ?? 0).toFixed(2)}, main ${(g.main ?? 0).toFixed(2)}, post ${(g.post ?? 0).toFixed(2)})\nfoes ${h[H.foes]}  marching ${Math.round(h[H.far])}  crowd ${h[H.crowd]}\ninstances ${r.instances}  draws ${r.draws}  tris ${(r.tris / 1e6).toFixed(2)}M\nshots ${h[H.shots]}  pets ${h[H.pets]}  gems ${h[H.gems]}  zones ${h[H.zones]}  lights ${r.lights}` }
   }
   ground(x, z) { const s = this.sim, v = s.farView ??= null, i = clamp((x + 2048) / 8, 0, 510) | 0, j = clamp((z + 2048) / 8, 0, 510) | 0, a = s.f32(s.far[0]); const u = clamp((x + 2048) / 8 - i, 0, 1), w = clamp((z + 2048) / 8 - j, 0, 1), k = j * 512 + i; return (a[k] * (1 - u) + a[k + 1] * u) * (1 - w) + (a[k + 512] * (1 - u) + a[k + 513] * u) * w }
 }
 const pin = (c) => `<svg viewBox="0 0 24 24" class="sig"><path d="M12 2l7 10-7 10-7-10Z" fill="${c}"/></svg>`
 export async function launch() {
-  const $ = (s) => document.querySelector(s), g = window.game = new Game({ canvas: $('#view') }), bar = $('#load i'), say = $('#load p'); g.onFatal = (m) => { $('#load').className = 'err'; $('#load').innerHTML = `<h1>Infinite Dread</h1><p>${m}</p>` }
+  const $ = (s) => document.querySelector(s), g = window.game = new Game({ canvas: $('#view') }), bar = $('#load i'), say = $('#load p'); g.onFatal = (m) => { g.broken = true; cancelAnimationFrame(g.raf); g.audio?.ac?.suspend(); $('#load').className = 'err'; $('#load').innerHTML = `<h1>Infinite Dread</h1><p>${m}</p>` }
   try { await g.boot((k, t) => { bar.style.transform = `scaleX(${k})`; say.textContent = t }) } catch (e) { console.error(e); return g.onFatal(e.message === 'no-webgpu' ? 'This game needs WebGPU. It works in current Chrome and Edge, and in Safari 26 or newer. If you already have one of those, check that hardware acceleration is switched on.' : `The game could not load. ${e.message}`) }
-  document.body.classList.toggle('contrast', g.save.settings.contrast); g.ui = new UI(g); g.demo = new URLSearchParams(location.search).has('demo'); await g.toTitle(); g.start(); $('#load').classList.add('gone'); addEventListener('pointerdown', () => g.audio.start(), { once: true }); addEventListener('keydown', () => g.audio.start(), { once: true })
+  document.body.classList.toggle('contrast', g.save.settings.contrast); g.ui = new UI(g); g.demo = new URLSearchParams(location.search).has('demo'); await g.toTitle(); if (g.broken) return; g.start(); $('#load').classList.add('gone'); addEventListener('pointerdown', () => g.audio.start(), { once: true }); addEventListener('keydown', () => g.audio.start(), { once: true })
   document.addEventListener('visibilitychange', () => { if (document.hidden) { if (g.state === 'play') g.pause(); g.audio.ac?.suspend() } else g.audio.ac?.resume() })
   for (const b of document.querySelectorAll('#touch button')) b.addEventListener('touchstart', (e) => { e.preventDefault(); if (b.dataset.k === 'pause') return g.pause(); const c = g.input.binds[b.dataset.k]; g.input.press.add(c); g.input.held.add(c); b.addEventListener('touchend', () => g.input.held.delete(c), { once: true }) }, { passive: false })
   window.ready = true
