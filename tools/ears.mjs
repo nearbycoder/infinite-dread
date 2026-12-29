@@ -1,7 +1,6 @@
 // What a deaf reviewer can still check about a sound: spectrogram and piano-roll pictures, loudness, balance, width, attacks.
 import fs from 'node:fs'
 import zlib from 'node:zlib'
-import { spawnSync } from 'node:child_process'
 export function writeWav(file, chs, sr) {
   const n = chs[0].length, c = chs.length, b = Buffer.alloc(44 + n * c * 2); b.write('RIFF', 0); b.writeUInt32LE(36 + n * c * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(c, 22); b.writeUInt32LE(sr, 24); b.writeUInt32LE(sr * c * 2, 28); b.writeUInt16LE(c * 2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * c * 2, 40)
   for (let i = 0; i < n; i++) for (let k = 0; k < c; k++) b.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(chs[k][i] * 32767))), 44 + (i * c + k) * 2); fs.writeFileSync(file, b)
@@ -38,8 +37,18 @@ export function spectro(c, chs, sr, x0, y0, w, h, { from = 0, to = chs[0].length
 /** Many short files as one contact sheet. */
 export function sheet(out, files, { cols = 5, w = 300, h = 190, N = 2048, range = 80, secs } = {}) { const rows = Math.ceil(files.length / cols), c = new Canvas(cols * (w + 4), rows * (h + 4), [60, 60, 60]); files.forEach((f, i) => { const { chs, sr } = typeof f === 'string' ? readWav(f) : f; spectro(c, chs, sr, (i % cols) * (w + 4), (i / cols | 0) * (h + 4), w, h, { N, range, to: secs ?? chs[0].length / sr, label: (typeof f === 'string' ? f.split('/').pop().replace('.wav', '') : f.name) + ' ' + (chs[0].length / sr).toFixed(1) + 's' }) }); c.save(out) }
 // ---- numbers
-/** Integrated loudness, range and true peak from ffmpeg's EBU R128 meter. */
-export function r128(file, ss, t) { const o = spawnSync('ffmpeg', ['-hide_banner', '-nostats', ...(ss != null ? ['-ss', String(ss)] : []), ...(t ? ['-t', String(t)] : []), '-i', file, '-af', 'ebur128=peak=true', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1e9 }).stderr, s = o.slice(o.lastIndexOf('Summary')), g = (r) => +(s.match(r)?.[1] ?? NaN); return { lufs: g(/I:\s+(-?[\d.]+)/), lra: g(/LRA:\s+(-?[\d.]+)/), peak: g(/Peak:\s+(-?[\d.]+|-inf)/), momentary: [...o.matchAll(/M:\s*(-?[\d.]+)/g)].map((m) => +m[1]) } }
+/** Loudness after EBU R128 and ITU-R BS.1770: integrated, range, true peak, and momentary ten times a second. */
+export function r128({ chs, sr }) {
+  const biquad = (x, b0, b1, b2, a1, a2) => { const y = new Float64Array(x.length); let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let i = 0; i < x.length; i++) { const v = b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v } return y }
+  const weigh = (x) => { let K = Math.tan(Math.PI * 1681.974450955533 / sr), Q = .7071752369554196, V = 10 ** (3.999843853973347 / 20), W = V ** .4996667741545416, d = 1 + K / Q + K * K; x = biquad(x, (V + W * K / Q + K * K) / d, 2 * (K * K - V) / d, (V - W * K / Q + K * K) / d, 2 * (K * K - 1) / d, (1 - K / Q + K * K) / d); K = Math.tan(Math.PI * 38.13547087602444 / sr); Q = .5003270373238773; d = 1 + K / Q + K * K; return biquad(x, 1, -2, 1, 2 * (K * K - 1) / d, (1 - K / Q + K * K) / d) }
+  const hop = Math.round(sr / 10), n = Math.floor(chs[0].length / hop), e = new Float64Array(n); for (const c of chs) { const y = weigh(c); for (let k = 0; k < n; k++) { let s = 0; for (let i = k * hop; i < (k + 1) * hop; i++) s += y[i] * y[i]; e[k] += s / hop } }
+  const db = (v) => -.691 + 10 * Math.log10(v + 1e-13), over = (w) => Array.from({ length: Math.max(0, n - w + 1) }, (_, k) => { let s = 0; for (let i = 0; i < w; i++) s += e[k + i]; return s / w }), mean = (a) => a.reduce((q, v) => q + v, 0) / a.length, gate = (a, rel) => { const loud = a.filter((v) => db(v) > -70); if (!loud.length) return []; const t = db(mean(loud)) - rel; return loud.filter((v) => db(v) > t) }
+  const m = over(4), g = gate(m, 10), t = gate(over(30), 20).map(db).sort((a, b) => a - b), at = (q) => t[Math.min(t.length - 1, Math.round(q * (t.length - 1)))]
+  // True peak: the wave between the samples, from a windowed sinc at the three quarter points. Only near loud samples, where it can matter.
+  let top = 0; for (const c of chs) for (const v of c) { const a = Math.abs(v); if (a > top) top = a } const T = [.25, .5, .75].map((f) => Array.from({ length: 24 }, (_, i) => { const x = i - 11 - f; return Math.sin(Math.PI * x) / (Math.PI * x) * (.5 + .5 * Math.cos(Math.PI * x / 12.5)) })), near = top * .5; let peak = top
+  for (const c of chs) for (let i = 12; i < c.length - 13; i++) if (Math.abs(c[i]) > near || Math.abs(c[i + 1]) > near) for (const h of T) { let s = 0; for (let k = 0; k < 24; k++) s += c[i - 11 + k] * h[k]; s = Math.abs(s); if (s > peak) peak = s }
+  const r = (v) => +v.toFixed(1); return { lufs: g.length ? r(db(mean(g))) : -Infinity, lra: t.length ? r(at(.95) - at(.1)) : 0, peak: r(20 * Math.log10(peak + 1e-9)), momentary: [-120, -120, -120, ...m.map((v) => r(db(v)))] }
+}
 export const BANDS = [[20, 60, 'sub'], [60, 120, 'bass'], [120, 250, 'low'], [250, 500, 'lowmid'], [500, 1000, 'mid'], [1000, 2000, 'upmid'], [2000, 4000, 'pres'], [4000, 8000, 'brill'], [8000, 16000, 'air']]
 /** Share of energy per band in dB relative to the loudest, plus width (side over mid) per band. */
 export function balance(chs, sr, from = 0, to = chs[0].length / sr) {
