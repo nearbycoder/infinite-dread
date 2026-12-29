@@ -1,0 +1,525 @@
+/// Everything that grows. Trees are the most seen models in the game: a thousand stand in every view, so
+/// each is built three times from the same bones, and the far one must keep the shape and the colour.
+/// Whole plants wear the LEAF tag, trunk and all, so they lean together and no leaf leaves its twig.
+namespace forge
+
+@derive(Copy)
+priv struct Bough { a: bloodshot.V3, b: bloodshot.V3, c: bloodshot.V3, r: f32, end: f32 }
+
+/// A broad-leaved tree, described by its habits.
+@derive(Copy)
+priv struct Grove {
+    tall: f32
+    spread: f32
+    /// Height of the trunk where the last bough leaves it, and its radius at the foot.
+    fork: f32
+    girth: f32
+    boughs: u64
+    /// Lowest bough as a share of the fork, how upright boughs grow, size and squash of the leaf masses.
+    first: f32
+    rise: f32
+    puff: f32
+    squash: f32
+    lean: f32
+    bark: u32
+    moss: f32
+    salt: u64
+}
+
+priv fn grove(mut k: Kit, g: Grove, inks: [bloodshot.V3], fine: Leaf, mid: Leaf) {
+    k.site()
+    k.on(LEAF, v(0.0, 0.0, 0.0))
+    let s = g.salt
+    let trunk = [v(0.0, -0.7, 0.0), v(g.lean * 0.30 + spread(1, s, -0.1, 0.1), g.fork * 0.30, spread(2, s, -0.12, 0.12)), v(g.lean * 0.45, g.fork * 0.66, spread(3, s, -0.18, 0.18)), v(g.lean, g.fork, 0.0)]
+    let boughs: Vec<Bough> = []
+    let twigs: Vec<Bough> = []
+    let puffs: Vec<Puff> = []
+    let small: Vec<Puff> = []
+    for i in 0..g.boughs {
+        let f = if i == 0 { 1.0 } else { (i - 1).to_f32() / (g.boughs - 1).to_f32() }
+        let a = i.to_f32() * 2.39996 + spread(i, s + 5, -0.35, 0.35)
+        let from = partway(trunk, (0.7 + g.fork * (g.first + (0.97 - g.first) * f)) / (g.fork + 0.7))
+        let reach = if i == 0 { g.spread * 0.12 } else { g.spread * (1.0 - 0.42 * f) * spread(i, s + 9, 0.88, 1.10) }
+        let up = if i == 0 { g.tall - g.puff * g.squash * 0.95 - from.y } else { (g.tall - g.fork) * (0.16 + g.rise * f) * spread(i, s + 13, 0.85, 1.15) }
+        let d = v(std.f32.cos(a), 0.0, std.f32.sin(a))
+        // Boughs leave low and wide, then turn up to the light.
+        let end = from.add(d.mul(reach)).add(v(0.0, up, 0.0))
+        let knee = from.add(d.mul(reach * 0.56)).add(v(0.0, up * 0.34, 0.0)).add(toss(i, s + 21).mul(0.16))
+        let r = g.girth * (if i == 0 { 0.52 } else { 0.50 - 0.16 * f })
+        boughs.push(Bough { a: from, b: knee, c: end, r: r, end: r * 0.30 })
+        let size = g.puff * spread(i, s + 17, 0.86, 1.14)
+        puffs.push(Puff { c: end.add(v(0.0, size * 0.10, 0.0)), r: v(size, size * g.squash, size * spread(i, s + 19, 0.88, 1.1)), ink: i })
+        for j in 0..2 {
+            if i == 0 && j == 1 { continue }
+            let b = a + (if j == 0 { 0.75 } else { -0.85 }) + spread(i * 2 + j, s + 23, -0.2, 0.2)
+            let e = v(std.f32.cos(b), 0.0, std.f32.sin(b))
+            let tip = knee.add(e.mul(reach * 0.40 + g.puff * 0.35)).add(v(0.0, up * 0.36 + g.puff * spread(i * 2 + j, s + 27, 0.05, 0.45), 0.0))
+            twigs.push(Bough { a: mixv(from, knee, 0.8), b: mixv(knee, tip, 0.5).add(v(0.0, -0.08, 0.0)), c: tip, r: r * 0.52, end: r * 0.16 })
+            let q = size * spread(i * 2 + j, s + 31, 0.54, 0.74)
+            small.push(Puff { c: tip, r: v(q, q * g.squash, q), ink: i + j + 1 })
+        }
+    }
+    k.ink(g.bark, WOOD)
+    k.bark(trunk, g.girth, g.girth * 0.60, Bark { sides: k.by(16, 7, 3), rings: k.by(12, 5, 2), ridge: 0.17, flare: if k.lod == 2 { 0.6 } else { 1.5 }, climb: 3.4, moss: g.moss, salt: s })
+    for i in 0..boughs.len() {
+        let b = boughs[i]
+        if k.lod == 2 && i % 3 != 1 { continue }
+        k.bark([b.a, b.b, b.c], b.r, b.end, Bark { sides: k.by(7, 4, 3), rings: k.by(5, 2, 1), ridge: 0.10, ribs: 4.0, salt: s + i })
+    }
+    if k.mid() { for i in 0..twigs.len() { let b = twigs[i]; k.bark([b.a, b.b, b.c], b.r, b.end, Bark { sides: k.by(4, 3, 3), rings: k.by(3, 1, 1), ridge: 0.0, salt: s + i }) } }
+    if k.fine() {
+        for i in 0..puffs.len() { for j in 0..3 { let q = puffs[i]; let d = toss(i * 3 + j, s + 41); let e = unitor(v(d.x, std.f32.abs(d.y) * 0.7 - 0.1, d.z), v(0.0, 1.0, 0.0)); k.stick(boughs[i].c.sub(v(0.0, 0.1, 0.0)), q.c.add(v(e.x * q.r.x * 0.9, e.y * q.r.y * 0.9, e.z * q.r.z * 0.9)), boughs[i].end * 0.7, 0.004, 3) } }
+    }
+    let lo = g.fork * 0.75
+    let heart = v(g.lean, g.fork + (g.tall - g.fork) * 0.34, 0.0)
+    k.ink(0u32, FOLIAGE)
+    if k.lod == 2 {
+        // Fatter than they are near to, to stand in for the leaves and small sprays between them.
+        for i in 0..puffs.len() { let q = puffs[i]; puffs[i] = Puff { c: q.c, r: q.r.mul(1.27), ink: q.ink } }
+        k.masses(puffs, heart, inks, 0.60, s)
+        return
+    }
+    for i in 0..puffs.len() { let q = puffs[i]; k.pith(q, 0u32, 0.74, 0.12, lo, g.tall, inks[q.ink % inks.len()], 0.42, s + i) }
+    if k.fine() { for i in 0..small.len() { let q = small[i]; k.pith(q, 0u32, 0.70, 0.12, lo, g.tall, inks[q.ink % inks.len()], 0.40, s + 50 + i) } }
+    for q in small { puffs.push(q) }
+    k.crown(puffs, heart, inks, if k.fine() { fine } else { mid }, s + 500)
+}
+
+/// Old field oak: a thick short trunk, boughs that go out before they go up, a wide broken crown.
+pub fn oak(mut k: Kit) {
+    grove(mut k, Grove { tall: 7.8, spread: 3.1, fork: 3.5, girth: 0.44, boughs: 7, first: 0.60, rise: 0.62, puff: 1.42, squash: 0.74, lean: 0.35, bark: 0x5a4836, moss: 0.8, salt: 11 }
+        [hex(0x5d7836), hex(0x456329), hex(0x7a8a3e), hex(0x4d6f34)]
+        Leaf { tries: 57, len: 0.42, wide: 0.28, per: 4, tris: 1, loose: 0.85 }
+        Leaf { tries: 11, len: 0.82, wide: 0.32, per: 3, tris: 1, loose: 0.7 })
+}
+/// Slighter and taller, on fire with autumn, already thinning at the edges.
+pub fn autumn(mut k: Kit) {
+    grove(mut k, Grove { tall: 7.2, spread: 2.1, fork: 3.9, girth: 0.30, boughs: 7, first: 0.52, rise: 0.60, puff: 1.12, squash: 0.92, lean: -0.45, bark: 0x57463c, moss: 0.35, salt: 29 }
+        [hex(0xb5482a), hex(0xd07a2e), hex(0x9a3526), hex(0xdb9c3c)]
+        Leaf { tries: 63, len: 0.36, wide: 0.29, per: 4, tris: 1, loose: 0.95, hang: 0.55 }
+        Leaf { tries: 12, len: 0.68, wide: 0.34, per: 3, tris: 1, loose: 0.8, hang: 0.5 })
+}
+
+/// One clawed branch: it kinks, thins, and splits where it kinks.
+priv fn claw(mut k: Kit, a: bloodshot.V3, d: bloodshot.V3, len: f32, r: f32, order: u64, s: u64) {
+    let kink = unitor(toss(s, 3).add(v(0.0, 0.25, 0.0)), v(0.0, 1.0, 0.0))
+    let b = a.add(d.mul(len * 0.40)).add(kink.mul(len * 0.09))
+    let e = unitor(d.add(athwart(kink, d).mul(0.55)).add(v(0.0, 0.28, 0.0)), d)
+    let c = b.add(e.mul(len * 0.34))
+    let f = unitor(e.sub(athwart(kink, e).mul(0.85)).add(v(0.0, if order > 1 { -0.35 } else { 0.10 }, 0.0)), e)
+    let tip = c.add(f.mul(len * 0.36))
+    k.bark([a, b, c, tip], r, 0.003, Bark { sides: if order == 1 { k.by(7, 4, 3) } else if order == 2 { k.by(5, 3, 3) } else { 3 }, rings: if order == 1 { k.by(7, 3, 2) } else if order == 2 { k.by(4, 2, 1) } else { k.by(2, 1, 1) }, ridge: if order == 1 { 0.16 } else { 0.0 }, ribs: 4.0, salt: s })
+    if order >= k.by(4, 3, 2) { return }
+    let kids: u64 = if order == 1 { k.by(4, 3, 2) } else { 2 }
+    for i in 0..kids {
+        let t = 0.30 + 0.62 * (i.to_f32() + 0.3) / kids.to_f32()
+        let from = partway([a, b, c, tip], t)
+        let side = athwart(toss(s * 5 + i, 7), e).mul(if i % 2 == 0 { 1.0 } else { -1.0 })
+        claw(mut k, from, unitor(e.mul(0.75).add(side.mul(0.95)).add(v(0.0, 0.12, 0.0)), e), len * spread(s * 5 + i, 9, 0.42, 0.62) * (1.15 - 0.4 * t), r * (1.0 - t * 0.75) * 0.62, order + 1, s * 5 + i + 1)
+    }
+}
+/// Dead long enough to look deliberate. Every branch is reaching for something.
+pub fn deadtree(mut k: Kit) {
+    k.site()
+    k.on(LEAF, v(0.0, 0.0, 0.0))
+    k.ink(0x5b504a, WOOD)
+    let trunk = [v(0.0, -0.7, 0.0), v(0.16, 1.1, 0.10), v(-0.10, 2.4, -0.06), v(0.42, 3.7, 0.16), v(0.95, 4.9, -0.10)]
+    k.bark(trunk, 0.40, 0.13, Bark { sides: k.by(14, 7, 4), rings: k.by(16, 7, 3), ridge: 0.26, flare: if k.lod == 2 { 0.6 } else { 1.7 }, ribs: 6.0, climb: 3.8, twist: 2.6, moss: 0.35, salt: 7 })
+    claw(mut k, partway(trunk, 0.98), v(0.42, 0.88, -0.12).unit(), 2.3, 0.13, 1, 3)
+    for i in 0..k.by(7, 6, 5) {
+        let t = 0.46 + 0.078 * i.to_f32()
+        let a = i.to_f32() * 2.39996 + 0.7
+        claw(mut k, partway(trunk, t), v(std.f32.cos(a), 0.42 + 0.10 * i.to_f32(), std.f32.sin(a)).unit(), 2.7 - 0.20 * i.to_f32(), 0.15 - 0.009 * i.to_f32(), 1, 20 + i * 7)
+    }
+    // A bough that came down in some storm, and the stump it left.
+    if k.mid() {
+        k.bark([partway(trunk, 0.42), partway(trunk, 0.42).add(v(-0.5, 0.16, 0.3))], 0.15, 0.11, Bark { sides: k.by(7, 4, 3), rings: 2, ridge: 0.2, salt: 5 })
+        k.ink(0x8a7a66, WOOD)
+        let e = partway(trunk, 0.42).add(v(-0.5, 0.16, 0.3))
+        for i in 0..k.by(6, 3, 0) { let a = i.to_f32() * 1.05; k.chip(e.add(v(0.0, std.f32.cos(a) * 0.1, std.f32.sin(a) * 0.1)), e.add(v(0.0, std.f32.cos(a + 1.05) * 0.1, std.f32.sin(a + 1.05) * 0.1)), e.add(v(-0.10 - 0.12 * die(i, 4), spread(i, 6, 0.0, 0.1), 0.05)), v(-1.0, 0.0, 0.4), k.paint) }
+    }
+}
+
+/// Hollowwood giant: forty metres of patience. Its roots stand like buttresses with arches between them,
+/// its boughs spring like the ribs of a vault, and there is a door in it that nobody made.
+pub fn elderwood(mut k: Kit) {
+    k.site()
+    k.on(LEAF, v(0.0, 0.0, 0.0))
+    let bark: u32 = 0x544c40
+    k.ink(bark, WOOD)
+    let trunk = [v(0.0, -1.4, 0.0), v(0.30, 6.0, 0.25), v(-0.35, 13.0, -0.30), v(0.10, 19.5, 0.10), v(0.4, 24.0, 0.0)]
+    k.bark(trunk, 2.10, 1.0, Bark { sides: k.by(22, 9, 5), rings: k.by(13, 5, 3), ridge: 0.20, flare: if k.lod == 2 { 0.9 } else { 0.20 }, ribs: 12.0, climb: 3.0, twist: 1.0, moss: 0.75, salt: 5 })
+    // Buttress roots: they leave the trunk high, stand clear of it, and go down like the feet of a tent.
+    let door = 1.02
+    let n = k.by(9, 6, 0)
+    for i in 0..n {
+        let a = door + (i.to_f32() + 0.5) * 6.28318 / n.to_f32() + spread(i, 71, -0.10, 0.10)
+        let d = v(std.f32.cos(a), 0.0, std.f32.sin(a))
+        let b = v(std.f32.cos(a + 0.22), 0.0, std.f32.sin(a + 0.22))
+        let high = spread(i, 73, 3.6, 7.2)
+        let far = spread(i, 75, 4.9, 6.4)
+        // The head of each root is buried in the trunk, wherever the trunk has leaned to by then.
+        let core = partway(trunk, (high * 1.35 + 1.4) / 25.4)
+        k.bark([v(core.x, high * 1.35, core.z).add(d.mul(0.85)), d.mul(1.70).add(v(0.0, high * 0.78, 0.0)), d.mul(2.7).add(v(0.0, high * 0.34, 0.0)), b.mul(far * 0.80).add(v(0.0, 0.30, 0.0)), b.mul(far * 1.22).add(v(0.0, -1.1, 0.0))], 0.60, 0.28, Bark { sides: k.by(6, 3, 3), rings: k.by(6, 3, 2), ridge: 0.18, ribs: 5.0, moss: 1.0, salt: 80 + i })
+        if k.fine() && i % 2 == 0 { k.bark([b.mul(far * 0.62).add(v(0.0, high * 0.14 + 0.35, 0.0)), v(b.x * far * 0.85 - b.z * 1.0, 0.1, b.z * far * 0.85 + b.x * 1.0), v(b.x * far - b.z * 2.2, -0.8, b.z * far + b.x * 2.2)], 0.30, 0.10, Bark { sides: 5, rings: 4, ridge: 0.1, moss: 1.0, salt: 97 + i }) }
+    }
+    // Ribs of the vault. They rise together, then spread flat and wide.
+    let puffs: Vec<Puff> = []
+    let ends: Vec<bloodshot.V3> = []
+    for i in 0..12 {
+        let a = i.to_f32() * 2.39996 + 0.4
+        let f = i.to_f32() / 11.0
+        let d = v(std.f32.cos(a), 0.0, std.f32.sin(a))
+        let from = partway(trunk, 0.62 + 0.35 * f)
+        let reach = (10.6 - 5.8 * f) * spread(i, 91, 0.9, 1.08)
+        let up = 5.6 + 2.6 * f
+        let end = from.add(d.mul(reach)).add(v(0.0, up, 0.0))
+        k.ink(bark, WOOD)
+        if k.lod < 2 || i % 4 == 0 {
+            let knee = from.add(d.mul(reach * 0.42)).add(v(0.0, up * 0.78, 0.0))
+            k.bark([from.sub(d.mul(0.4)).sub(v(0.0, 0.8, 0.0)), from.add(d.mul(reach * 0.14)).add(v(0.0, up * 0.40, 0.0)), knee, end], 0.66 - 0.24 * f, 0.12, Bark { sides: k.by(5, 3, 3), rings: k.by(5, 2, 1), ridge: 0.14, ribs: 4.0, moss: 0.3, salt: 110 + i })
+            if k.fine() && i % 2 == 0 { let s = v(-d.z, 0.0, d.x); k.bark([knee, knee.add(d.mul(reach * 0.2)).add(s.mul(1.4)).add(v(0.0, 0.9, 0.0)), knee.add(d.mul(reach * 0.36)).add(s.mul(3.0)).add(v(0.0, 1.0, 0.0))], 0.24, 0.05, Bark { sides: 4, rings: 4, ridge: 0.0, salt: 130 + i }) }
+        }
+        let size = spread(i, 93, 4.1, 5.3) - 0.7 * f
+        puffs.push(Puff { c: end.add(v(0.0, 0.3, 0.0)), r: v(size, size * 0.40, size * spread(i, 95, 0.85, 1.1)), ink: i })
+        ends.push(end)
+    }
+    puffs.push(Puff { c: v(0.4, 30.4, 0.0), r: v(4.6, 2.5, 4.4), ink: 1 })
+    let inks = [hex(0x386a52), hex(0x285344), hex(0x4e7f50), hex(0x2f6c62)]
+    let heart = v(0.0, 24.5, 0.0)
+    k.ink(0u32, FOLIAGE)
+    if k.lod == 2 { k.shrink(puffs, v(0.0, 26.5, 0.0), inks, 1u32, 0.10, 0.80, 60); return }
+    for i in 0..puffs.len() { k.pith(puffs[i], 0u32, if k.fine() { 0.64 } else { 0.76 }, 0.14, 19.0, 33.0, inks[puffs[i].ink % 4], 0.40, 60 + i) }
+    k.crown(puffs, heart, inks, if k.fine() { Leaf { tries: 13, len: 1.45, teeth: 7, loose: 0.45, hang: 0.4, low: -1.0 } } else { Leaf { tries: 4, len: 2.3, teeth: 5, loose: 0.45, hang: 0.4, low: -0.8 } }, 700)
+    // Loose sprays break up the outline.
+    if k.fine() { k.crown(puffs, heart, inks, Leaf { tries: 12, len: 0.95, wide: 0.25, per: 4, tris: 1, loose: 1.1, hang: 0.5, low: -0.7 }, 900) }
+    // Beards of moss hang where the light comes in.
+    k.ink(0x64805a, FOLIAGE)
+    for i in 0..k.by(40, 10, 0) {
+        let e = ends[i % ends.len()]
+        let t = spread(i, 131, 0.30, 0.95)
+        let p = mixv(v(0.0, e.y - 1.4, 0.0), e, t).add(v(spread(i, 133, -1.4, 1.4), -0.3, spread(i, 135, -1.4, 1.4)))
+        let len = spread(i, 137, 1.6, 5.0)
+        let w = spread(i, 139, 0.12, 0.30)
+        let a = die(i, 141) * 3.14
+        let x = v(std.f32.cos(a) * w, 0.0, std.f32.sin(a) * w)
+        let n = v(-std.f32.sin(a), 0.2, std.f32.cos(a))
+        k.quad(p.sub(x), p.add(x), p.add(x.mul(0.8)).sub(v(0.0, len * 0.6, 0.0)), p.sub(x.mul(0.7)).sub(v(0.0, len * 0.5, 0.0)), n, k.paint.mul(0.6), k.paint)
+        k.chip(p.add(x.mul(0.8)).sub(v(0.0, len * 0.6, 0.0)), p.sub(x.mul(0.7)).sub(v(0.0, len * 0.5, 0.0)), p.sub(v(0.0, len, 0.0)), n, k.paint.mul(1.1))
+    }
+    // The door: a pointed hollow, dark at the lip, with a light a long way in.
+    let f = facing(v(0.0, 0.0, 0.0), 1.5708 - door)
+    let lip = 2.52
+    k.ink(0x120e0a, WOOD)
+    let m = k.by(7, 3, 0)
+    for i in 0..m {
+        let y0 = 3.5 * i.to_f32() / m.to_f32()
+        let y1 = 3.5 * (i + 1).to_f32() / m.to_f32()
+        let w0 = 0.80 * arc(y0 / 3.55)
+        let w1 = 0.80 * arc(y1 / 3.55)
+        k.quad(f.at(-w0, y0, lip - y0 * 0.10), f.at(w0, y0, lip - y0 * 0.10), f.at(w1, y1, lip - y1 * 0.10), f.at(-w1, y1, lip - y1 * 0.10), f.z, k.paint, k.paint)
+        k.lit(0x63ffd0, 0.10)
+        if i < m - 1 { k.quad(f.at(-w0 * 0.45, y0 + 0.1, lip + 0.02 - y0 * 0.10), f.at(w0 * 0.45, y0 + 0.1, lip + 0.02 - y0 * 0.10), f.at(w1 * 0.42, y1 + 0.1, lip + 0.02 - y1 * 0.10), f.at(-w1 * 0.42, y1 + 0.1, lip + 0.02 - y1 * 0.10), f.z, k.paint.mul(1.0 - 0.8 * i.to_f32() / m.to_f32()), k.paint.mul(1.0 - 0.8 * (i + 1).to_f32() / m.to_f32())) }
+        k.ink(0x120e0a, WOOD)
+    }
+    k.ink(bark, WOOD)
+    if k.fine() { for j in 0..2 { let x = side(j); k.bark([f.at(x * 1.25, -0.6, lip + 0.25), f.at(x * 1.02, 1.3, lip + 0.05), f.at(x * 0.74, 2.7, lip - 0.12), f.at(x * 0.02, 4.1, lip - 0.42)], 0.34, 0.12, Bark { sides: 7, rings: 7, ridge: 0.2, moss: 0.8, salt: 150 + j }) } }
+    // Shelves of glowing fungus in three crowded colonies.
+    for i in 0..k.by(12, 6, 0) {
+        let nest = i % 3
+        let a = door + 1.5 + nest.to_f32() * 1.35 + spread(i, 161, -0.30, 0.30)
+        let y = 3.6 + nest.to_f32() * 2.3 + (i / 3).to_f32() * 0.42 + spread(i, 165, -0.12, 0.12)
+        let d = v(std.f32.cos(a), 0.0, std.f32.sin(a))
+        let c = partway(trunk, (y + 1.4) / 25.4)
+        shelf(mut k, v(c.x + d.x * (1.66 - y * 0.045), y, c.z + d.z * (1.66 - y * 0.045)), d, spread(i, 163, 0.30, 0.78))
+    }
+}
+/// Half width of a pointed arch, as a share, at a share of its height.
+pub fn arc(t: f32) -> f32 { std.f32.sqrt(std.f32.max(0.0, 1.0 - std.f32.pow(std.f32.clamp(t, 0.0, 1.0), 2.4))) }
+/// A bracket fungus: a half disc, lit from underneath by itself.
+priv fn shelf(mut k: Kit, c: bloodshot.V3, d: bloodshot.V3, r: f32) {
+    let s = v(-d.z, 0.0, d.x)
+    let n = k.by(5, 3, 3)
+    for i in 0..n {
+        let a = -1.7 + 3.4 * i.to_f32() / n.to_f32()
+        let b = -1.7 + 3.4 * (i + 1).to_f32() / n.to_f32()
+        let p = c.add(d.mul(std.f32.cos(a) * r)).add(s.mul(std.f32.sin(a) * r)).add(v(0.0, -r * 0.10, 0.0))
+        let q = c.add(d.mul(std.f32.cos(b) * r)).add(s.mul(std.f32.sin(b) * r)).add(v(0.0, -r * 0.10, 0.0))
+        let out = d.mul(std.f32.cos((a + b) * 0.5)).add(s.mul(std.f32.sin((a + b) * 0.5)))
+        // A thick lip, pale at the growing edge; only the gills give light.
+        k.ink(0x7d7460, SKIN)
+        k.chip(c.add(v(0.0, r * 0.34, 0.0)), p, q, out.mul(0.4).add(v(0.0, 1.0, 0.0)), k.paint.mul(0.75 + 0.2 * (i % 2).to_f32()))
+        let u = p.sub(v(0.0, r * 0.20, 0.0)).sub(d.mul(r * 0.10))
+        let w = q.sub(v(0.0, r * 0.20, 0.0)).sub(d.mul(r * 0.10))
+        k.quad(u, w, q, p, out, hex(0x9fc4a8), hex(0xb9ac8c))
+        k.lit(0x3fd8a8, 0.07)
+        k.chip(c.sub(v(0.0, r * 0.62, 0.0)), u, w, v(0.0, -1.0, 0.0), k.paint)
+    }
+}
+
+/// One spruce bough: a drooping, saw-edged sheet with its rib along the top, carrying snow on its back.
+priv fn fir(mut k: Kit, y: f32, a: f32, reach: f32, teeth: u64, snow: f32, green: bloodshot.V3, white: bloodshot.V3, s: u64) {
+    let d = v(std.f32.cos(a), 0.0, std.f32.sin(a))
+    let x = v(-d.z, 0.0, d.x)
+    let droop = spread(s, 3, 0.40, 0.62)
+    let wide = reach * spread(s, 5, 0.20, 0.28) * (if k.fine() { 1.0 } else { 1.45 })
+    let n = unitor(d.mul(0.50).add(v(0.0, 0.85, 0.0)), v(0.0, 1.0, 0.0))
+    let rib: [bloodshot.V3; 9] = [v(0.0, 0.0, 0.0); 9]
+    let fat: [f32; 9] = [0.0; 9]
+    for j in 0..teeth + 1 {
+        let t = j.to_f32() / teeth.to_f32()
+        rib[j] = d.mul(0.08 + reach * t).add(v(0.0, y - reach * droop * std.f32.pow(t, 1.5) + reach * 0.09 * ramp(0.7, 1.0, t), 0.0))
+        fat[j] = wide * (0.42 + 0.85 * std.f32.sin(3.1416 * (0.10 + 0.72 * t))) * (1.0 - 0.75 * t * t)
+    }
+    k.mat = FOLIAGE
+    for w in 0..2 {
+        let e = side(w)
+        for j in 0..teeth {
+            let t = (j.to_f32() + 0.5) / teeth.to_f32()
+            let c = green.mul((0.50 + 0.62 * t) * spread(s * 7 + j, 7, 0.85, 1.15))
+            let nn = unitor(n.add(x.mul(e * 0.55)), n)
+            let notch = rib[j].add(x.mul(e * fat[j] * 0.50)).sub(v(0.0, fat[j] * 0.24, 0.0))
+            let tooth = rib[j + 1].add(x.mul(e * fat[j] * spread(s * 7 + j + w * 40, 9, 0.88, 1.22))).sub(v(0.0, fat[j] * 0.58, 0.0)).add(d.mul(reach * 0.10))
+            let i = k.vert(rib[j], n, c.mul(0.7))
+            let _ = k.vert(notch, nn, c.mul(0.62))
+            let _ = k.vert(tooth, nn, c.mul(1.25))
+            let _ = k.vert(rib[j + 1], n, c.mul(0.9))
+            k.tri(i, i + 1, i + 2)
+            k.tri(i, i + 2, i + 3)
+        }
+    }
+    if snow <= 0.0 { return }
+    // Snow lies along the rib in one broken strip, thinner towards the tip.
+    k.mat = STONE
+    let from: u64 = if teeth > 3 { 1 } else { 0 }
+    let first = k.here()
+    for j in from..teeth {
+        let up = 0.03 + reach * 0.02
+        for w in 0..2 {
+            let e = side(w)
+            // Wide on one side where it is thin on the other, so the edge is ragged and never a plate.
+            let b = fat[j] * snow * (if (j + w) % 2 == 0 { spread(s * 7 + j + w * 31, 13, 0.10, 0.22) } else { spread(s * 7 + j + w * 31, 13, 0.42, 0.74) }) * (if k.fine() { 1.0 } else { 0.7 })
+            let _ = k.vert(rib[j].add(x.mul(e * b)).add(v(0.0, up - b * 0.34, 0.0)), unitor(v(x.x * e * 0.7 + d.x * 0.2, 1.0, x.z * e * 0.7 + d.z * 0.2), n), white.mul(spread(s * 7 + j + w, 15, 0.80, 1.0)))
+        }
+        if j > from { let i = first + (j - from) * 2; k.tri(i - 2, i - 1, i + 1); k.tri(i - 2, i + 1, i) }
+    }
+    let i = first + (teeth - from) * 2
+    let _ = k.vert(rib[teeth].add(v(0.0, 0.03, 0.0)), unitor(v(d.x, 0.9, d.z), n), white)
+    k.tri(i - 2, i - 1, i)
+}
+/// Mountain spruce in tiers, bent under snow.
+pub fn pine(mut k: Kit) {
+    k.site()
+    k.on(LEAF, v(0.0, 0.0, 0.0))
+    k.ink(0x55443a, WOOD)
+    k.bark([v(0.0, -0.7, 0.0), v(0.05, 3.0, 0.03), v(0.0, 6.2, 0.0), v(0.03, 9.0, 0.0)], 0.27, 0.01, Bark { sides: k.by(9, 5, 3), rings: k.by(8, 4, 2), ridge: 0.14, flare: 0.8, climb: 3.0, salt: 3 })
+    let green = hex(0x3a5a4e)
+    let deep = hex(0x22403c)
+    let white = hex(0xe6eef5)
+    let foot = 1.35
+    let top = 8.75
+    if k.lod == 2 {
+        // Six saw-edged skirts, each with its own snow.
+        for r in 0..6 {
+            let t = r.to_f32() / 6.0
+            let y = foot + (top - foot) * t
+            let reach = 2.15 * std.f32.pow(1.0 - t, 0.86) + 0.12
+            let teeth: u64 = if r < 3 { 6 } else { 5 }
+            let apex = y + reach * 0.62 + 0.55
+            for i in 0..teeth {
+                let a = (i.to_f32() + r.to_f32() * 0.41) * 6.28318 / teeth.to_f32()
+                let b = a + 3.14159 / teeth.to_f32()
+                let c = a + 6.28318 / teeth.to_f32()
+                k.mat = FOLIAGE
+                let p = v(std.f32.cos(b) * reach * 1.06, y - reach * 0.42, std.f32.sin(b) * reach * 1.06)
+                let n = unitor(v(std.f32.cos(b), 0.9, std.f32.sin(b)), v(0.0, 1.0, 0.0))
+                let j = k.vert(v(0.0, apex, 0.0), n, green.mul(0.75))
+                let _ = k.vert(v(std.f32.cos(a) * reach * 0.62, y - reach * 0.22, std.f32.sin(a) * reach * 0.62), n, green.mul(0.62))
+                let _ = k.vert(p, n, green.mul(1.15))
+                let _ = k.vert(v(std.f32.cos(c) * reach * 0.62, y - reach * 0.22, std.f32.sin(c) * reach * 0.62), n, green.mul(0.62))
+                k.tri(j, j + 1, j + 2)
+                k.tri(j, j + 2, j + 3)
+                // Snow on two boughs in three, and narrow: near to, a third of the tree is white, no more.
+                if (i + r) % 3 == 2 { continue }
+                k.mat = STONE
+                let w = reach * spread(r * 7 + i, 3, 0.10, 0.17)
+                let q = mixv(v(0.0, apex, 0.0), p, spread(r * 7 + i, 5, 0.72, 0.92)).add(v(0.0, 0.09, 0.0))
+                k.chip(v(0.0, apex + 0.05, 0.0), q.add(v(-std.f32.sin(b) * w, 0.0, std.f32.cos(b) * w)), q.add(v(std.f32.sin(b) * w, 0.0, -std.f32.cos(b) * w)), n, white.mul(0.9))
+            }
+        }
+        return
+    }
+    let tiers = k.by(13, 11, 6)
+    for r in 0..tiers {
+        let t = r.to_f32() / tiers.to_f32()
+        let y = foot + (top - foot) * std.f32.pow(t, 0.94)
+        let reach = 2.20 * std.f32.pow(1.0 - t, 0.84) + 0.16
+        let n = std.num.max(k.by(5, 4, 4), (k.by(14, 10, 6).to_f32() * (1.0 - t * 0.62)).to_u64())
+        for i in 0..n {
+            let s = r * 37 + i
+            let a = (i.to_f32() + spread(s, 1, -0.22, 0.22)) * 6.28318 / n.to_f32() + r.to_f32() * 1.1
+            fir(mut k, y + spread(s, 2, -0.12, 0.12), a, reach * spread(s, 4, 0.80, 1.12), if k.fine() { if r < 6 { 6 } else if r < 10 { 5 } else { 4 } } else { 2 }, if die(s, 6) < 0.72 { spread(s, 8, 0.6, 1.15) } else { 0.0 }, green.mul(spread(s, 16, 0.82, 1.18)), white, s)
+            // A second, darker, shorter layer fills in underneath.
+            if k.fine() && i % 2 == 0 && r < 11 { fir(mut k, y - 0.24, a + 0.24, reach * 0.74, 3, 0.0, deep, white, s + 900) }
+        }
+    }
+    // The dark behind the boughs, and the drift round the foot.
+    k.ink(if k.fine() { 0x1b302d } else { 0x24423b }, FOLIAGE)
+    k.cone(v(0.0, 0.0, 0.0), foot - 0.15, top - 0.6, if k.fine() { 1.05 } else { 0.80 }, 0.05, k.by(8, 5, 4), k.by(3, 1, 1), false, 2u32)
+    k.ink(0xdfe9f1, STONE)
+    let m = k.by(12, 6, 0)
+    for i in 0..m { let a = i.to_f32() * 6.28318 / m.to_f32(); let b = (i + 1).to_f32() * 6.28318 / m.to_f32(); let p = 0.75 + 0.35 * die(i, 5); let q = 0.75 + 0.35 * die((i + 1) % m, 5); k.chip(v(0.0, 0.26, 0.0), v(std.f32.cos(a) * p, -0.10, std.f32.sin(a) * p), v(std.f32.cos(b) * q, -0.10, std.f32.sin(b) * q), v(0.0, 1.0, 0.0), k.paint) }
+}
+
+/// Hedge shrub: loose, twiggy, with a few pale flowers.
+pub fn bush(mut k: Kit) {
+    k.site()
+    k.on(LEAF, v(0.0, 0.0, 0.0))
+    let inks = [hex(0x587236), hex(0x435f2b), hex(0x74843f)]
+    let puffs = [Puff { c: v(-0.28, 0.42, 0.10), r: v(0.62, 0.52, 0.58), ink: 0 }, Puff { c: v(0.34, 0.36, 0.22), r: v(0.52, 0.42, 0.50), ink: 1 }, Puff { c: v(0.12, 0.52, -0.32), r: v(0.55, 0.58, 0.50), ink: 2 }, Puff { c: v(-0.10, 0.22, 0.55), r: v(0.42, 0.30, 0.36), ink: 1 }]
+    let heart = v(0.0, 0.15, 0.0)
+    k.ink(0u32, FOLIAGE)
+    if k.lod == 2 {
+        let far = [Puff { c: v(0.02, 0.40, 0.02), r: v(0.92, 0.66, 0.86), ink: 0 }]
+        k.pith(far[0], 0u32, 1.0, 0.22, 0.0, 1.1, mixv(inks[0], inks[1], 0.4), 0.95, 5)
+        k.crown(far, heart, inks, Leaf { tries: 18, len: 0.62, wide: 0.40, per: 1, tris: 1, loose: 0.6, low: -0.1 }, 40)
+        return
+    }
+    for i in 0..k.by(4, 3, 1) { k.pith(puffs[i], 0u32, 0.70, 0.14, 0.0, 1.1, inks[puffs[i].ink], 0.42, 9 + i) }
+    k.crown(puffs, heart, inks, if k.fine() { Leaf { tries: 30, len: 0.30, wide: 0.27, loose: 0.9, hang: 0.1, low: -0.3 } } else { Leaf { tries: 13, len: 0.42, wide: 0.36, per: 3, tris: 1, loose: 0.7, hang: 0.1, low: -0.2 } }, 40)
+    if !k.fine() { return }
+    k.ink(0x5a4636, WOOD)
+    for i in 0..6 { let a = i.to_f32() * 1.05; k.stick(v(std.f32.cos(a) * 0.06, -0.15, std.f32.sin(a) * 0.06), v(std.f32.cos(a) * 0.62, 0.62 + 0.4 * die(i, 3), std.f32.sin(a) * 0.62), 0.028, 0.005, 3) }
+    k.ink(0xe7dcc0, CLOTH)
+    for i in 0..7 { let a = i.to_f32() * 2.39996; let d = v(std.f32.cos(a) * 0.72, 0.65, std.f32.sin(a) * 0.72).unit(); let q = puffs[i % 3]; let p = q.c.add(v(d.x * q.r.x, d.y * q.r.y, d.z * q.r.z).mul(1.08)); k.spray(p, d, v(0.3, 1.0, 0.2), d, 0.085, 0.45, 5, 1, hex(0xc79a4a), k.paint, i + 60) }
+}
+
+/// A great lantern of a mushroom: ribbed stem, torn veil, glowing gills, a cap patterned like an eye.
+pub fn shroom(mut k: Kit) {
+    k.site()
+    k.on(LEAF, v(0.0, 0.0, 0.0))
+    cap(mut k, v(0.0, 0.0, 0.0), 1.0, 0.18, k.by(30, 14, 8), 3)
+    if k.mid() {
+        cap(mut k, v(0.95, 0.0, 0.42), 0.30, -0.25, k.by(14, 7, 5), 4)
+        cap(mut k, v(-0.62, 0.0, 0.85), 0.21, 0.3, k.by(12, 6, 5), 5)
+    }
+    if k.fine() { cap(mut k, v(0.55, 0.0, -0.80), 0.15, 0.2, 10, 6) }
+}
+priv fn cap(mut k: Kit, o: bloodshot.V3, z: f32, lean: f32, n: u64, s: u64) {
+    let tall = 3.35 * z
+    let stem = [o.add(v(0.0, -0.4 * z, 0.0)), o.add(v(lean * z * 0.2, tall * 0.3, 0.0)), o.add(v(lean * z * 1.1, tall * 0.72, lean * z * 0.4)), o.add(v(lean * z, tall, 0.0))]
+    k.ink(0xc9bda6, SKIN)
+    k.bark(stem, 0.50 * z, 0.27 * z, Bark { sides: std.num.max(4u64, n / 2), rings: k.by(9, 4, 2), ridge: 0.10, flare: 0.35, ribs: 9.0, climb: 1.8, twist: 0.5, salt: s })
+    let c = stem[3]
+    let r = 2.05 * z
+    // Cap: rolled rim, high crown, streaks running down from the middle.
+    k.lit(0x7a3fb8, 0.030)
+    k.mat = SKIN
+    let dark = hex(0x2c1450)
+    let pale = hex(0xb48ad8)
+    let mid = hex(0x6a349e)
+    let turn = s.to_f32()
+    k.lathe(c, n, k.by(8, 5, 3), { a, t =>
+        let w = 1.0 + 0.035 * std.f32.sin(a * 6.28318 * 3.0 + turn) + 0.02 * std.f32.sin(a * 6.28318 * 7.0 + turn * 2.0)
+        let x = std.f32.cos(t * 1.5708)
+        let rim = 1.0 - ramp(0.0, 0.16, t)
+        v(r * w * std.f32.pow(std.f32.max(x, 0.0), 0.80) * (1.0 - 0.05 * rim), z * (1.36 * std.f32.pow(std.f32.sin(t * 1.5708), 1.25) - 0.16 * rim + 0.05 * x * std.f32.sin(a * 6.28318 * 4.0 + turn)), 1.0)
+    }, { a, t =>
+        let streak = 0.62 + 0.62 * grain(v(a * 30.0, t * 2.0, turn))
+        mixv(mixv(pale, mid, ramp(0.0, 0.32, t)), dark, ramp(0.35, 1.0, t) * 0.85).mul(streak)
+    })
+    // Gills: bright where they meet the stem.
+    let g = if k.fine() { n + n / 2 } else { n }
+    let lip = c.add(v(0.0, -0.10 * z, 0.0))
+    for i in 0..g {
+        let a = 6.28318 * i.to_f32() / g.to_f32()
+        let b = 6.28318 * (i + 1).to_f32() / g.to_f32()
+        let m = (a + b) * 0.5
+        let p = lip.add(v(std.f32.sin(a) * r * 0.95, 0.0, std.f32.cos(a) * r * 0.95))
+        let q = lip.add(v(std.f32.sin(b) * r * 0.95, 0.0, std.f32.cos(b) * r * 0.95))
+        k.lit(0x6fe8dc, 0.16)
+        k.mat = SKIN
+        k.chip(c.add(v(0.0, 0.26 * z, 0.0)), p, q, v(0.0, -1.0, 0.0), k.paint.mul(0.55))
+        if k.fine() { k.lit(0xa8fff2, 0.26); let d = v(std.f32.sin(m), 0.0, std.f32.cos(m)); k.chip(c.add(d.mul(0.25 * z)).add(v(0.0, -0.12 * z, 0.0)), c.add(d.mul(0.25 * z)).add(v(0.0, 0.2 * z, 0.0)), lip.add(d.mul(r * 0.9)).add(v(0.0, 0.03 * z, 0.0)), v(d.z, 0.0, -d.x), k.paint) }
+    }
+    // The torn veil round the stem.
+    k.ink(0xd9cdb4, SKIN)
+    if k.mid() { let m = k.by(12, 6, 0); let y = tall * 0.80; for i in 0..m { let a = 6.28318 * i.to_f32() / m.to_f32(); let b = 6.28318 * (i + 1).to_f32() / m.to_f32(); let h = partway(stem, 0.84); k.chip(v(h.x + std.f32.sin(a) * 0.30 * z, y + 0.06 * z, h.z + std.f32.cos(a) * 0.30 * z), v(h.x + std.f32.sin(b) * 0.30 * z, y + 0.06 * z, h.z + std.f32.cos(b) * 0.30 * z), v(h.x + std.f32.sin((a + b) * 0.5) * 0.62 * z, y - z * spread(i, s + 3, 0.12, 0.42), h.z + std.f32.cos((a + b) * 0.5) * 0.62 * z), v(0.0, 1.0, 0.0), k.paint.mul(spread(i, 5, 0.8, 1.1))) } }
+    // Warts of light, crowded at the crown and thinning to the rim.
+    k.lit(0xb4f7ff, 0.34)
+    k.mat = SKIN
+    if z < 0.2 && k.lod > 0 { return }
+    for i in 0..k.by(17, 9, 5) {
+        let t = 0.93 - 0.72 * std.f32.sqrt((i.to_f32() + 0.4) / k.by(17, 9, 5).to_f32())
+        let a = i.to_f32() * 2.39996 + turn
+        let x = std.f32.pow(std.f32.cos(t * 1.5708), 0.80) * r
+        let y = z * 1.36 * std.f32.pow(std.f32.sin(t * 1.5708), 1.25)
+        let d = v(std.f32.sin(a), 0.0, std.f32.cos(a))
+        let nn = unitor(d.mul(1.0 - t * 0.8).add(v(0.0, 0.35 + t, 0.0)), v(0.0, 1.0, 0.0))
+        let e = athwart(d, nn)
+        let h = nn.cross(e)
+        let q = z * spread(i, s + 9, 0.09, 0.19)
+        let at = c.add(d.mul(x)).add(v(0.0, y, 0.0))
+        let m = k.by(6, 4, 3)
+        for j in 0..m { let u = 6.28318 * j.to_f32() / m.to_f32(); let w = 6.28318 * (j + 1).to_f32() / m.to_f32(); k.chip(at.add(nn.mul(q * 0.55)), at.add(e.mul(std.f32.cos(u) * q)).add(h.mul(std.f32.sin(u) * q)).add(nn.mul(0.01)), at.add(e.mul(std.f32.cos(w) * q)).add(h.mul(std.f32.sin(w) * q)).add(nn.mul(0.01)), nn, k.paint) }
+    }
+}
+
+/// A garden from under the sea: staghorn, a lace fan, a cluster of pipes, a lump of brain.
+pub fn coral(mut k: Kit) {
+    k.site()
+    k.ink(0x5d6660, STONE)
+    if k.mid() { k.hew(Hewn { c: v(0.0, 0.02, 0.0), r: v(0.95, 0.34, 0.80), cuts: 9, capped: 0.4, cap: 0x3f6a5a, salt: 12 }, k.by(220, 70, 20).to_u32()) }
+    // Red paint is black under water, so what lives here is pale and carries a little light of its own.
+    k.lit(0xe58ab2, 0.055)
+    k.mat = BONE
+    for i in 0..k.by(6, 5, 4) {
+        let a = i.to_f32() * 1.0472 + 0.2
+        stag(mut k, v(std.f32.cos(a) * 0.16 - 0.2, 0.15, std.f32.sin(a) * 0.16), v(std.f32.cos(a) * 0.62, 0.9, std.f32.sin(a) * 0.62).unit(), spread(i, 5, 0.85, 1.25), 0.095, 0, i + 3)
+    }
+    // Lace fan: ribs in one plane, webbed between.
+    let f = Face { o: v(0.62, 0.1, -0.12), x: v(0.80, 0.0, 0.60), y: v(0.10, 0.98, 0.0), z: v(-0.60, 0.05, 0.80) }
+    k.lit(0x74d8c4, 0.045)
+    k.mat = BONE
+    let n = k.by(11, 6, 3)
+    for i in 0..n {
+        let a = -1.05 + 2.1 * i.to_f32() / (n - 1).to_f32()
+        let len = 1.75 * (0.78 + 0.22 * std.f32.cos(a * 1.4)) * spread(i, 21, 0.86, 1.08)
+        let tip = f.at(std.f32.sin(a) * len, std.f32.cos(a) * len, 0.10 * std.f32.sin(a * 5.0))
+        k.bark([f.o, f.at(std.f32.sin(a) * len * 0.45, std.f32.cos(a) * len * 0.5, 0.05), tip], 0.055, 0.016, Bark { sides: k.by(4, 3, 3), rings: k.by(4, 2, 1), ridge: 0.0, salt: i })
+        if i + 1 < n { let b = -1.05 + 2.1 * (i + 1).to_f32() / (n - 1).to_f32(); for j in 0..k.by(5, 2, 1) { let h = len * (0.34 + 0.13 * j.to_f32()); let w = len / k.by(5, 2, 1).to_f32() * (if k.fine() { 0.26 } else { 0.5 }); k.quad(f.at(std.f32.sin(a) * h, std.f32.cos(a) * h, 0.03), f.at(std.f32.sin(b) * h, std.f32.cos(b) * h, 0.03), f.at(std.f32.sin(b) * (h + w), std.f32.cos(b) * (h + w), 0.05), f.at(std.f32.sin(a) * (h + w), std.f32.cos(a) * (h + w), 0.05), f.z, k.paint.mul(0.7), k.paint.mul(1.1)) } }
+    }
+    // Pipes with lit mouths.
+    for i in 0..k.by(6, 4, 2) {
+        let a = i.to_f32() * 2.1 + 1.0
+        let b = v(-0.62 + std.f32.cos(a) * 0.20, 0.0, 0.34 + std.f32.sin(a) * 0.20)
+        let t = b.add(v(std.f32.cos(a) * 0.16, spread(i, 31, 0.55, 1.15), std.f32.sin(a) * 0.16))
+        k.lit(0xf0c077, 0.045)
+        k.mat = BONE
+        k.bark([b, t], 0.085, 0.125, Bark { sides: k.by(8, 5, 4), rings: k.by(3, 1, 1), ridge: 0.10, ribs: 8.0, salt: i })
+        k.lit(0xffd08a, 0.22)
+        let m = k.by(8, 5, 4)
+        for j in 0..m { let u = 6.28318 * j.to_f32() / m.to_f32(); let w = 6.28318 * (j + 1).to_f32() / m.to_f32(); k.chip(t.sub(v(0.0, 0.06, 0.0)), t.add(v(std.f32.cos(u) * 0.11, 0.0, std.f32.sin(u) * 0.11)), t.add(v(std.f32.cos(w) * 0.11, 0.0, std.f32.sin(w) * 0.11)), v(0.0, 1.0, 0.0), k.paint.mul(0.6)) }
+    }
+    if !k.mid() { return }
+    k.lit(0xb99ae6, 0.04)
+    k.mat = BONE
+    k.lathe(v(0.28, 0.12, 0.62), k.by(16, 8, 4), k.by(6, 3, 2), { a, t => v(0.34 * std.f32.cos(t * 1.5708), 0.34 * std.f32.sin(t * 1.5708), 1.0).mul(1.0 + 0.09 * std.f32.sin(a * 37.7 + 5.0 * std.f32.sin(t * 9.0))) }, { a, t => hex(0xb99ae6).mul(0.75 + 0.45 * std.f32.abs(std.f32.sin(a * 18.85 + 2.5 * std.f32.sin(t * 9.0)))) })
+}
+priv fn stag(mut k: Kit, a: bloodshot.V3, d: bloodshot.V3, len: f32, r: f32, order: u64, s: u64) {
+    let b = a.add(d.mul(len * 0.55)).add(toss(s, 3).mul(len * 0.07))
+    let c = a.add(d.mul(len)).add(v(0.0, len * 0.12, 0.0))
+    let was = k.paint
+    // Twigs get by on fewer sides than branches.
+    let sides: u64 = if order == 0 { 6 } else if order == 1 { 5 } else { 3 }
+    k.bark([a, b, c], r, r * 0.62, Bark { sides: k.by(sides, 4, 3), rings: k.by(4 - order, 2, 1), ridge: 0.06, salt: s })
+    // Growing tips are nearly white.
+    let dim = k.glow
+    k.paint = mixv(was, hex(0xffe9ea), 0.6)
+    k.glow = 0.16
+    k.stick(c, c.add(d.mul(r * 0.9)), r * 0.62, 0.004, k.by(sides, 4, 3))
+    k.paint = was
+    k.glow = dim
+    if order >= k.by(2, 1, 0) { return }
+    for i in 0..k.by(3, 2, 0) { let side = athwart(toss(s * 5 + i, 7), d); stag(mut k, partway([a, b, c], 0.42 + 0.22 * i.to_f32()), unitor(d.mul(0.7).add(side.mul(0.8)).add(v(0.0, 0.35, 0.0)), d), len * spread(s * 5 + i, 9, 0.42, 0.58), r * 0.68, order + 1, s * 5 + i + 1) }
+}
