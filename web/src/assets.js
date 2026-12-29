@@ -32,7 +32,7 @@ function squeeze(v, i, meshes) {
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let k = m.base; k < m.base + m.n; k++) for (let c = 0; c < 3; c++) for (const x of [f(k, c * 4), f(k, 28 + c * 4)]) { lo[c] = Math.min(lo[c], x); hi[c] = Math.max(hi[c], x) }
     const size = hi.map((h, c) => Math.max(h - lo[c], 1e-4)), unit = (x, c, top) => Math.round(Math.min(1, Math.max(0, (x - lo[c]) / size[c])) * top); m.box = [...lo, ...size]
     for (let k = m.base; k < m.base + m.n; k++) {
-      const o = k * STRIDE; for (let c = 0; c < 3; c++) out.setUint16(o + c * 2, unit(f(k, c * 4), c, 65535), true); out.setUint16(o + 6, Math.round(f(k, 24)) << 4 | src.getUint8(k * 40 + 15), true)
+      const o = k * STRIDE; for (let c = 0; c < 3; c++) out.setUint16(o + c * 2, unit(f(k, c * 4), c, 65535), true); out.setUint16(o + 6, Math.round(f(k, 24)) << 5 | src.getUint8(k * 40 + 15), true)
       const [e, g] = fold(...[12, 13, 14].map((b) => src.getInt8(k * 40 + b))); out.setInt16(o + 8, Math.round(e * 32767), true); out.setInt16(o + 10, Math.round(g * 32767), true)
       for (let c = 0; c < 4; c++) out.setUint8(o + 12 + c, Math.round(Math.sqrt(src.getUint16(k * 40 + 16 + c * 2, true) / 65535) * 255)); out.setUint32(o + 16, unit(f(k, 28), 0, 1023) | unit(f(k, 32), 1, 1023) << 10 | unit(f(k, 36), 2, 1023) << 20, true)
     }

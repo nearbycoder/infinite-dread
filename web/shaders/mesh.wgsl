@@ -10,6 +10,7 @@ struct In {
 struct V {
   @invariant @builtin(position) pos: vec4f, @location(0) p: vec3f, @location(1) n: vec3f, @location(2) col: vec4f, @location(3) @interpolate(flat) fx: vec4f,
   @location(4) rest: vec3f, @location(5) rn: vec3f, @location(6) ex: vec3f, @location(7) ey: vec3f, @location(8) @interpolate(flat) mat: u32,
+  @location(9) @interpolate(flat) calm: f32,
 }
 fn rx(v: vec3f, a: f32) -> vec3f { let s = sin(a); let c = cos(a); return vec3f(v.x, v.y * c - v.z * s, v.y * s + v.z * c); }
 fn ry(v: vec3f, a: f32) -> vec3f { let s = sin(a); let c = cos(a); return vec3f(v.x * c + v.z * s, v.y, v.z * c - v.x * s); }
@@ -46,7 +47,8 @@ fn marks(i: In) -> u32 { return u32(i.at.w * 65535.0 + 0.5); }
 fn rest(i: In) -> vec3f { return i.lo.xyz + i.at.xyz * i.size.xyz; }
 fn unfold(e: vec2f) -> vec3f { var n = vec3f(e, 1.0 - abs(e.x) - abs(e.y)); let t = max(-n.z, 0.0); n.x += select(t, -t, n.x >= 0.0); n.y += select(t, -t, n.y >= 0.0); return normalize(n); }
 fn place(i: In) -> Pose {
-  var m = animate(rest(i), vec4f(f32(marks(i) >> 4u), i.lo.xyz + i.piv.xyz * i.size.xyz), i.b.y, i.c.w, i.a.xyz);
+  // The hole borrows the orb and pulls it into a ball.
+  let q = rest(i); var m = animate(select(q, normalize(q) * 0.5, i.c.y < -0.5), vec4f(f32(marks(i) >> 5u), i.lo.xyz + i.piv.xyz * i.size.xyz), i.b.y, i.c.w, i.a.xyz);
   m.p = rx(m.p, i.c.z); m.x = rx(m.x, i.c.z); m.y = rx(m.y, i.c.z);
   // Clawing out of the ground: rise counts up to zero.
   let up = i.b.w * 2.1 + select(0.0, sin(F.eye.w * 38.0 + i.a.x) * 0.05, i.b.w < 0.0);
@@ -56,9 +58,11 @@ fn place(i: In) -> Pose {
 }
 fn turn(n: vec3f, x: vec3f, y: vec3f) -> vec3f { return x * n.x + y * n.y + cross(x, y) * n.z; }
 @vertex fn vs(i: In) -> V {
-  let m = place(i); var o: V; let n = unfold(i.oct);
+  let m = place(i); var o: V; let q = rest(i); let n = normalize(select(unfold(i.oct), q, i.c.y < -0.5)); let mat = marks(i) & 31u;
   o.pos = F.vp * vec4f(m.p, 1.0); o.p = m.p; o.n = turn(n, m.x, m.y); o.col = i.ink * i.ink; o.fx = vec4f(i.c.xy, i.b.z, i.a.x + i.a.z);
-  o.rest = rest(i); o.rn = n; o.ex = m.x; o.ey = m.y; o.mat = marks(i) & 15u;
+  o.rest = q; o.rn = n; o.ex = m.x; o.ey = m.y; o.mat = mat & 15u; o.calm = 1.0;
+  // Materials 16 to 31 are the same sixteen at the scale of a person: finer thread and grain, and skin without scales.
+  if (mat > 15u) { o.rest = q * 3.2; o.calm = select(select(0.8, 0.4, mat == 24u), 0.14, mat == 18u); }
   return o;
 }
 @vertex fn vsShadow(i: In) -> @builtin(position) vec4f { return F.sp * vec4f(place(i).p, 1.0); }
@@ -86,7 +90,7 @@ fn dress(v: V, ff: bool) -> vec3f {
   let tint = F.tint[u32(v.fx.x + 0.5)].rgb; let k = v.fx.y;
   let view = normalize(F.eye.xyz - v.p); let rim = 1.0 - max(dot(n, view), 0.0);
   if (k < -0.5) { // light goes in, nothing comes out
-    return vec3f(0.004, 0.002, 0.008) + F.tint[3].rgb * pow(rim, 2.4) * 5.0;
+    return vec3f(0.004, 0.002, 0.008) + F.tint[3].rgb * pow(1.0 - abs(dot(n, view)), 2.4) * 5.0;
   }
   if (k > 0.95 && k < 0.985) { // a funnel: torn ribbons of wind, mostly holes
     let s = dot(v.p, F.right.xyz); let h = v.p.y + s * 0.35; let sw = vnoise(vec2f(s * 0.55 - F.eye.w * 6.0, h * 1.9 - F.eye.w * 3.0)) * 0.6 + vnoise(vec2f(s * 1.3 - F.eye.w * 10.0, h * 4.6)) * 0.4;
@@ -97,10 +101,12 @@ fn dress(v: V, ff: bool) -> vec3f {
     let q = v.p * 2.1; let t = F.eye.w; let a = vnoise(q.xy + vec2f(t * 1.7, -t * 2.3)) + vnoise(q.zy + vec2f(-t * 1.3, -t * 2.9)); let b = vnoise(q.xz * 2.7 - t * 2.0) + vnoise(q.yx * 2.9 + t * 1.4);
     let vein = 1.0 - abs(a * 0.65 + b * 0.35 - 1.0) * 2.6; let hot = clamp(vein, 0.0, 1.0); let calm = 1.15 / (0.75 + dot(tint, vec3f(0.2, 0.7, 0.1)) * 1.1); let body = pow(tint, vec3f(1.5));
     let glint = pow(max(dot(reflect(-view, n), F.sun.xyz), 0.0), 40.0) + 0.25 * pow(rim, 3.0);
-    return calm * calm * (body * (0.55 + rim * rim * 2.4) + tint * hot * 1.7 + (tint * 0.7 + vec3f(0.3)) * pow(hot, 6.0) * 1.3 + tint * dot(v.col.rgb, vec3f(0.3)) * 0.5) + F.sunCol.rgb * glint * 0.5;
+    // The model says how much light its shell gives back (paint) and where the heart shows through (glow).
+    let shell = dot(v.col.rgb, vec3f(0.3333)); let heat = v.col.a * v.col.a; let facet = 0.16 + 0.62 * max(dot(n, F.sun.xyz), 0.0);
+    return calm * calm * (shell * (body * (facet + rim * rim * 1.1) + tint * hot * 0.35 + (tint * 0.7 + vec3f(0.3)) * pow(hot, 6.0) * 0.4) + mix(tint, vec3f(1.0), heat * 0.36) * heat * 4.0) + F.sunCol.rgb * glint * 0.5 * shell;
   }
   let M = MAT[v.mat]; let far = distance(v.p, F.eye.xyz); var S = surf(v.p, n, v.col.rgb); S.metal = M.x; S.sss = M.y;
-  let near = 1.0 - smoothstep(34.0, 70.0, far);
+  let near = v.calm * (1.0 - smoothstep(34.0, 70.0, far));
   S.g = n;
   if (near > 0.0 && F.opt.x > 0.5) {
     let f = fine(v.rest * M.z, normalize(v.rn), dx * M.z, dy * M.z, LAYER[v.mat]); let tilt = f.tilt * M.w * near;
