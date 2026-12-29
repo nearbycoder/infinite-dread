@@ -49,12 +49,18 @@ pub fn World.hurt(mut w: World, i: u64, base: f32, src: Src, kx: f32, kz: f32) {
     let left = w.foes.hp[i]
     w.foes.hp[i] = left - d
     w.credit(src, std.f32.min(d, left))
-    w.foes.flash[i] = 1.0
     w.foes.owner[i] = src.slot
+    // A graze blinks, a real blow goes white: otherwise anything standing in a pool is a lamp.
+    let bite = std.f32.min(1.0, d / (left + 0.01))
+    let direct = a.beh != B_AURA && a.beh != B_ZONE && a.beh != B_VORTEX && a.beh != B_BEAM
+    let shine = if direct { std.f32.min(1.0, 0.42 + bite * 1.1 + (if crit { 0.3 } else { 0.0 })) } else { std.f32.min(0.34, 0.1 + bite * 0.5) }
+    w.foes.flash[i] = std.f32.max(w.foes.flash[i], shine)
     let rank = w.foes.rank[i]
     let m = c.mass * (if rank == 0u8 { 1.0 } else { 3.0 })
-    w.foes.kx[i] += kx / m
-    w.foes.kz[i] += kz / m
+    let force = 1.3 * w.stats[KNOCK] * (if crit { 1.5 } else { 1.0 }) / m
+    w.foes.kx[i] += kx * force
+    w.foes.kz[i] += kz * force
+    if direct && (crit || w.kill_rate < 220.0) { w.strike_sparks(i, a.school, crit, kx, kz) }
     let st = a.status * w.stats[AFFLICTION]
     match a.school {
         0 => w.foes.burn[i] = std.f32.max(w.foes.burn[i], base * st * 0.6),
@@ -73,11 +79,14 @@ pub fn World.hurt(mut w: World, i: u64, base: f32, src: Src, kx: f32, kz: f32) {
         w.sub_budget -= 1i32
         w.cast(54, Src { slot: src.slot, ab: 54u8, gen: 2u8, dmg: base * 0.6 }, x, z)
     }
-    if w.foes.hp[i] <= 0.0 { w.slay(i, src, base) }
+    if w.foes.hp[i] <= 0.0 { w.slay(i, src, base, crit) }
 }
 
 /// Everything in a circle. Returns how many were hit.
-pub fn World.blast(mut w: World, x: f32, z: f32, r: f32, dmg: f32, src: Src, knock: f32) -> u64 {
+pub fn World.blast(mut w: World, x: f32, z: f32, r: f32, dmg: f32, src: Src, knock: f32) -> u64 { w.mow(x, z, r, dmg, src, knock, 0.0, 0.0) }
+
+/// A circle on the move: what it hits goes mostly the way it was going, `(ux, uz)`, and partly outwards.
+pub fn World.mow(mut w: World, x: f32, z: f32, r: f32, dmg: f32, src: Src, knock: f32, ux: f32, uz: f32) -> u64 {
     let x0 = cell_axis(x - r - 1.0)
     let x1 = cell_axis(x + r + 1.0)
     let z0 = cell_axis(z - r - 1.0)
@@ -95,7 +104,7 @@ pub fn World.blast(mut w: World, x: f32, z: f32, r: f32, dmg: f32, src: Src, kno
                 let d2 = dx * dx + dz * dz
                 if d2 > rr * rr { continue }
                 let d = std.f32.sqrt(d2) + 0.05
-                w.hurt(i, dmg, src, dx / d * knock, dz / d * knock)
+                w.hurt(i, dmg, src, (dx / d + ux * 1.6) * knock, (dz / d + uz * 1.6) * knock)
                 hits += 1
             }
         }
@@ -119,8 +128,15 @@ pub fn World.hurt_boss(mut w: World, b: u64, base: f32, src: Src) {
     if ABILITY[src.ab.to_u64()].school == 0u8 { q.burn = std.f32.max(q.burn, base * 0.3) }
     w.credit(src, std.f32.min(d, q.hp))
     q.hp -= d
-    q.flash = 1.0
+    q.flash = std.f32.max(q.flash, if crit { 1.0 } else { 0.6 })
     w.bosses[b] = q
+    // Something this large shows a blow where it lands, on the side facing you.
+    if w.fx_budget > 260i32 && w.kill_rate < 400.0 {
+        let to = hyp(w.p.x - q.x, w.p.z - q.z) + 0.01
+        let ux = (w.p.x - q.x) / to
+        let uz = (w.p.z - q.z) / to
+        w.spray(q.x + ux * q.r * 0.75, q.y + 1.5 + q.r * 0.3, q.z + uz * q.r * 0.75, 3.0, 1.0, if crit { TINT_GOLD } else { ABILITY[src.ab.to_u64()].school.to_f32() }, 5.0, 0.16, 0.3, 3.0, ux * 5.0, uz * 5.0, q.r * 0.5)
+    }
     if w.rnd() < 0.3 {
         let a = w.span(0.0, 6.28)
         w.number(q.x + std.f32.cos(a) * q.r * 0.7, q.y + CREATURE[q.kind.to_u64()].tall * w.span(0.2, 0.6), q.z + std.f32.sin(a) * q.r * 0.7, d, crit, ABILITY[src.ab.to_u64()].school.to_f32())
@@ -128,7 +144,7 @@ pub fn World.hurt_boss(mut w: World, b: u64, base: f32, src: Src) {
 }
 
 /// A foe dies. Loot first, then consequences.
-pub fn World.slay(mut w: World, i: u64, src: Src, base: f32) {
+pub fn World.slay(mut w: World, i: u64, src: Src, base: f32, crit: bool) {
     let x = w.foes.x[i]
     let y = w.foes.y[i]
     let z = w.foes.z[i]
@@ -141,27 +157,25 @@ pub fn World.slay(mut w: World, i: u64, src: Src, base: f32) {
     w.harvest += 1
     if src.slot.to_u64() < w.slots.len() { w.slots[src.slot.to_u64()].kills += 1u32 }
     let a = ABILITY[src.ab.to_u64()]
-    let tint = a.school.to_f32()
     let big = c.r > 0.8 || rank > 0u8
     w.sound(if big { 3 } else { 2 })
-    // Above a few hundred kills a second, corpses share a burst.
-    if big || w.rnd() < 120.0 / (120.0 + w.kill_rate * 1.4) {
-        let frozen = w.foes.frozen[i] > 0.0
-        w.burst(x, y + c.tall * 0.5, z, if big { 26.0 } else { 9.0 }, if frozen { 4.0 } else { 1.0 }, if frozen { 1.0 } else { tint }, 4.5 + c.r * 2.0, 0.16 + c.r * 0.1, 0.6, 2.5)
-        w.burst(x, y + c.tall * 0.4, z, if big { 7.0 } else { 2.0 }, 2.0, 13.0, 1.4, 0.7 + c.r * 0.8, 0.9, 1.0)
-    }
+    w.fall(i, a.school, crit)
+    if rank > 0u8 { w.finale(x, z, rank, MATTER[k]) }
     // Drops: under extreme kill rates fewer, fatter gems keep the pool sane.
     let share = std.f32.min(1.0, 60.0 / (w.kill_rate + 1.0))
     let xp = c.xp * (if rank == 1u8 { 9.0 } else if rank == 2u8 { 45.0 } else { 1.0 })
     // Some of it goes straight to you, the rest has to be walked over.
     w.soul += xp * 0.4
-    if rank > 0u8 || w.rnd() < share { w.drop(x, z, G_XP, xp * 0.6 / (if rank > 0u8 { 1.0 } else { share })) }
+    if rank > 0u8 {
+        // Something that mattered pays out as a fountain, not a stone.
+        let n: u64 = if rank == 2u8 { 16 } else { 6 }
+        for _ in 0..n { let a = w.span(0.0, 6.2832); let v = w.span(2.0, 5.5); w.toss(x, y + 1.0, z, G_XP, xp * 0.6 / n.to_f32(), std.f32.cos(a) * v, w.span(8.0, 14.0), std.f32.sin(a) * v) }
+    } else if w.rnd() < share { w.drop(x, z, G_XP, xp * 0.6 / share) }
     let g = w.rnd()
     if g < 0.014 * share { w.drop(x, z, G_GOLD, 1.0 + w.time * 0.012) } else if g < 0.0165 * share { w.drop(x, z, G_HEART, 12.0) } else if g < 0.017 * share { w.drop(x, z, G_MAGNET, 1.0) }
     if rank == 1u8 { w.drop(x + 0.6, z, G_GOLD, 6.0 + w.time * 0.05); if w.rnd() < 0.12 { w.drop(x, z + 0.8, G_CHEST, 1.0) } }
     if rank == 2u8 { w.drop(x, z + 0.8, G_CHEST, 1.0) }
     if w.harvest >= 100 && w.boons[BO_HARVEST] { w.harvest -= 100; w.stats[MIGHT] += 0.01 }
-    if w.foes.kind[i] == 15u8 || w.foes.kind[i] == 7u8 { w.burst(x, y + 0.7, z, 16.0, 0.0, if k == 15 { 4.0 } else { 0.0 }, 5.0, 0.4, 0.5, 1.0) }
     // Consequences are budgeted per step so a chain reaction spreads over frames, not one stall.
     if w.sub_budget <= 0i32 || src.gen >= 3u8 { return }
     let deep = src.gen + 1u8
@@ -189,7 +203,7 @@ pub fn World.slay(mut w: World, i: u64, src: Src, base: f32) {
 /// Contagion: neighbours inherit the afflictions of the dead.
 priv fn World.spread(mut w: World, x: f32, z: f32, burn: f32, toxin: f32, slot: u8) {
     let n: u64 = 0
-    w.burst(x, w.ground(x, z) + 0.8, z, 8.0, 0.0, if toxin > burn { 4.0 } else { 0.0 }, 5.0, 0.35, 0.6, 1.5)
+    if toxin > burn { w.spray(x, w.ground(x, z) + 0.6, z, 8.0, 14.0, 4.0, 4.0, 0.2, 0.9, 1.2, 0.0, 0.0, 0.5) } else { w.spray(x, w.ground(x, z) + 0.6, z, 6.0, 5.0, 0.0, 5.0, 0.5, 0.4, 1.5, 0.0, 0.0, 0.4) }
     for cz in cell_axis(z - 3.5)..cell_axis(z + 3.5) + 1 {
         for cx in cell_axis(x - 3.5)..cell_axis(x + 3.5) + 1 {
             let c = cell_id(cx, cz)
@@ -207,23 +221,14 @@ priv fn World.spread(mut w: World, x: f32, z: f32, burn: f32, toxin: f32, slot: 
 
 /// An explosion with all the trimmings.
 pub fn World.boom(mut w: World, x: f32, z: f32, r: f32, dmg: f32, src: Src, knock: f32) {
-    let y = w.ground(x, z)
-    let tint = ABILITY[src.ab.to_u64()].school.to_f32()
     w.blast(x, z, r, dmg, src, if w.boons[BO_HORIZON] { -knock } else { knock })
-    w.burst(x, y + 0.5, z, 10.0 + r * 5.0, 1.0, tint, r * 3.2, 0.2 + r * 0.03, 0.45, 3.0)
-    w.burst(x, y + 0.6, z, 5.0 + r * 1.5, 0.0, tint, r * 1.3, r * 0.42, 0.32, 1.0)
-    w.burst(x, y + 0.5, z, 3.0 + r, 2.0, 13.0, r * 0.9, r * 0.55, 1.2, 1.6)
-    w.mark(x, z, r, tint, 0.4)
-    w.light(x, z, r * 3.0, 2.6, tint)
-    w.shake = std.f32.min(1.0, w.shake + r * 0.012)
+    w.bloom(x, z, r, ABILITY[src.ab.to_u64()].school)
 }
 
-pub fn World.mark(mut w: World, x: f32, z: f32, r: f32, tint: f32, life: f32) {
-    if w.zones.len() >= AREA_MAX - 60 { return }
-    w.zones.push(Zone { kind: A_MARK, x: x, z: z, vx: 0.0, vz: 0.0, r: r, q: 0.0, t: 0.0, life: life, tick: 0.0, dmg: 0.0, src: Src { slot: LOOSE.to_u8(), ab: 0u8, gen: 9u8, dmg: 0.0 }, tint: tint })
-}
+/// Loot hops out of whatever dropped it.
+pub fn World.drop(mut w: World, x: f32, z: f32, kind: u8, val: f32) { let a = w.span(0.0, 6.2832); w.toss(x, w.ground(x, z) + 0.5, z, kind, val, std.f32.cos(a) * 1.4, 4.6, std.f32.sin(a) * 1.4) }
 
-pub fn World.drop(mut w: World, x: f32, z: f32, kind: u8, val: f32) {
+pub fn World.toss(mut w: World, x: f32, y: f32, z: f32, kind: u8, val: f32, vx: f32, vy: f32, vz: f32) {
     let i = w.gems.n
     // A carpet of crystals would hide the horde: past 220 most kills fatten a gem already on the floor.
     if kind == G_XP && i > 220 && w.span(0.0, i.to_f32()) > 160.0 {
@@ -238,7 +243,10 @@ pub fn World.drop(mut w: World, x: f32, z: f32, kind: u8, val: f32) {
     }
     w.gems.x[i] = x + w.span(-0.4, 0.4)
     w.gems.z[i] = z + w.span(-0.4, 0.4)
-    w.gems.y[i] = w.ground(x, z)
+    w.gems.y[i] = y
+    w.gems.vx[i] = vx
+    w.gems.vy[i] = vy
+    w.gems.vz[i] = vz
     w.gems.val[i] = val
     w.gems.kind[i] = kind
     w.gems.pull[i] = 0.0
@@ -253,8 +261,12 @@ pub fn World.wound(mut w: World, d: f32) {
     w.p.hp -= taken
     w.p.hurt = 1.0
     w.p.guard = 0.22
-    w.shake = std.f32.min(1.0, w.shake + 0.16)
+    // Being hurt shoves the lens as well as the hero, harder the more it took.
+    let part = std.f32.min(1.0, taken / w.max_hp() * 5.0)
+    w.shake = std.f32.min(1.0, w.shake + 0.16 + 0.3 * part)
+    w.jolt = std.f32.max(w.jolt, 0.05 * part)
     w.sound(4)
+    w.spray(w.p.x, w.p.y + 1.1, w.p.z, 8.0 + 10.0 * part, 1.0, TINT_FOE, 6.0, 0.12, 0.35, 1.5, 0.0, 0.0, 0.2)
     if w.boons[BO_RETRIBUTION] && w.sub_budget > 0i32 {
         w.sub_budget -= 4i32
         w.cast(66, Src { slot: LOOSE.to_u8(), ab: 66u8, gen: 1u8, dmg: taken * 8.0 * w.fury() }, w.p.x, w.p.z)
@@ -271,5 +283,8 @@ pub fn World.wound(mut w: World, d: f32) {
     w.p.hp = 0.0
     w.p.alive = false
     w.sound(5)
-    w.burst(w.p.x, w.p.y + 1.0, w.p.z, 160.0, 1.0, 10.0, 12.0, 0.3, 1.6, 5.0)
+    w.jolt = 0.12
+    w.mark(w.p.x, w.p.z, 16.0, TINT_WHITE, M_SHOCK, 0.9)
+    w.spray(w.p.x, w.p.y + 1.0, w.p.z, 110.0, 9.0, TINT_WHITE, 4.0, 0.16, 2.6, 5.0, 0.0, 0.0, 0.5)
+    w.burst(w.p.x, w.p.y + 1.0, w.p.z, 90.0, 1.0, TINT_WHITE, 14.0, 0.2, 0.8, 5.0)
 }

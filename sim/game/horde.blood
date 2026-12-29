@@ -29,6 +29,8 @@ pub fn World.spawn(mut w: World, kind: u8, rank: u8, x: f32, z: f32, rising: boo
     w.foes.toxin[i] = 0.0
     w.foes.shock[i] = 0.0
     w.foes.seed[i] = w.rnd()
+    w.foes.walk[i] = w.foes.seed[i] * 40.0
+    if rising && hyp(x - w.p.x, z - w.p.z) < 34.0 { w.spray(x, w.foes.y[i] + 0.1, z, 5.0, 4.0, 22.0, 1.3, 0.1, 0.8, 3.2, 0.0, 0.0, c.r); w.spray(x, w.foes.y[i] + 0.2, z, 2.0, 2.0, 13.0, 0.9, 0.6, 0.7, 0.6, 0.0, 0.0, c.r) }
     w.foes.owner[i] = LOOSE.to_u8()
     true
 }
@@ -54,6 +56,7 @@ priv fn Foes.shift(mut f: Foes, i: u64, j: u64) {
     f.toxin[i] = f.toxin[j]
     f.shock[i] = f.shock[j]
     f.seed[i] = f.seed[j]
+    f.walk[i] = f.walk[j]
     f.owner[i] = f.owner[j]
 }
 
@@ -73,6 +76,14 @@ pub fn World.drive_foes(mut w: World) {
     let px = w.p.x
     let pz = w.p.z
     let heat: f32 = 0.0
+    let close: f32 = 0.0
+    let ring = w.arrivals()
+    let ring2 = ring.1 * ring.1 * 1.3
+    let pace = hyp(w.p.vx, w.p.vz)
+    let hx = if pace > 3.0 { w.p.vx / pace } else { 0.0 }
+    let hz = if pace > 3.0 { w.p.vz / pace } else { 0.0 }
+    let lost = ring.0 * 1.9 + 6.0
+    let recalls: u64 = if pace > 3.0 { 4 + w.foes.n / 300 } else { 0 }
     let hits: u64 = 0
     let pain: f32 = 0.0
     let sting = 1.0 + 0.11 * (w.time / 60.0) + 0.1 * REGION[w.zone_id].tier
@@ -86,12 +97,29 @@ pub fn World.drive_foes(mut w: World) {
         let d2 = dx * dx + dz * dz
         // Simulation tier by distance; skipped steps are paid back in a longer dt.
         let every: u64 = if d2 < 1600.0 { 1 } else if d2 < 8100.0 { 2 } else { 4 }
-        w.foes.flash[i] *= 0.86
+        w.foes.flash[i] *= std.f32.max(0.0, 1.0 - 11.0 * w.dt)
         if every > 1 && (i + w.tick) % every != 0 { continue }
         let dt = w.dt * every.to_f32()
         if d2 > 56000.0 { w.foes.hp[i] = 0.0; continue }
         let d = std.f32.sqrt(d2) + 0.01
         if d < 24.0 { heat += 1.0 }
+        if d2 < ring2 { close += every.to_f32() }
+        // Outrun, and out of the picture: it goes to earth and comes up again in your way.
+        if recalls > 0 && d > lost && -dx * hx - dz * hz < 0.3 * d && (d > lost * 3.0 || -dx * w.in_.ax - dz * w.in_.az < 0.1 * d) {
+            recalls -= 1
+            let a = std.f32.atan2(hz, hx) + w.span(-1.15, 1.15)
+            let r = ring.0 + (ring.1 - ring.0) * std.f32.sqrt(w.rnd())
+            w.foes.x[i] = px + std.f32.cos(a) * r
+            w.foes.z[i] = pz + std.f32.sin(a) * r
+            w.foes.y[i] = w.ground(w.foes.x[i], w.foes.z[i])
+            w.foes.vx[i] = 0.0
+            w.foes.vz[i] = 0.0
+            w.foes.kx[i] = 0.0
+            w.foes.kz[i] = 0.0
+            w.foes.yaw[i] = a + 3.1416
+            w.foes.rise[i] = -w.span(0.6, 1.1)
+            continue
+        }
         let kind = w.foes.kind[i].to_u64()
         let c = CREATURE[kind]
         if w.foes.rise[i] < 0.0 { w.foes.rise[i] = std.f32.min(0.0, w.foes.rise[i] + dt); continue }
@@ -107,7 +135,7 @@ pub fn World.drive_foes(mut w: World) {
             if w.foes.hp[i] <= 0.0 {
                 let poison = w.foes.toxin[i] > w.foes.burn[i]
                 let ab: u8 = if s < w.slots.len() { w.slots[s].ab } else if poison { 17u8 } else { 0u8 }
-                w.slay(i, Src { slot: s.to_u8(), ab: ab, gen: 1u8, dmg: dot }, dot)
+                w.slay(i, Src { slot: s.to_u8(), ab: ab, gen: 1u8, dmg: dot }, dot, false)
                 continue
             }
         }
@@ -134,13 +162,14 @@ pub fn World.drive_foes(mut w: World) {
                 if d < 15.0 { let s: f32 = if w.foes.seed[i] > 0.5 { 0.8 } else { -0.8 }; gx = -uz * s; gz = ux * s; v *= 0.6 }
                 if d < 24.0 && w.foes.atk[i] <= 0.0 && alive {
                     w.foes.atk[i] = w.span(2.6, 4.4)
-                    if w.darts.n < 420 || w.rnd() < 0.2 { w.dart(x, w.foes.y[i] + c.tall * 0.7 * size, z, ux * 9.5, uz * 9.5, c.dmg * sting * 0.9, 0.28, if kind == 13 { 4.0 } else if kind == 18 { 5.0 } else { TINT_FOE }) }
+                    if w.darts.n < 420 || w.rnd() < 0.2 { w.dart(x, w.foes.y[i] + c.tall * 0.7 * size, z, ux * 9.5, uz * 9.5, c.dmg * sting * 0.9, 0.28, TINT_FOE); w.spray(x + ux * c.r, w.foes.y[i] + c.tall * 0.7 * size, z + uz * c.r, 4.0, 1.0, TINT_FOE, 1.5, 0.1, 0.25, 0.5, ux * 5.0, uz * 5.0, 0.1) }
                 }
             }
             M_BURST => {
                 if d < 2.2 + c.r && alive {
                     w.wound(c.dmg * sting * 1.3)
-                    w.burst(x, w.foes.y[i] + 0.8, z, 34.0, 0.0, if kind == 15 { 4.0 } else { 0.0 }, 7.0, 0.5, 0.5, 2.0)
+                    w.bloom(x, z, 2.6, if kind == 15 { 4u8 } else { 0u8 })
+                    w.mark(x, z, 3.0, TINT_FOE, M_SHOCK, 0.3)
                     w.foes.hp[i] = 0.0
                     continue
                 }
@@ -204,6 +233,8 @@ pub fn World.drive_foes(mut w: World) {
         w.foes.x[i] = nx
         w.foes.z[i] = nz
         w.foes.y[i] = std.f32.max(w.ground(nx, nz), SEA - 0.8)
+        // Legs turn as fast as the ground goes by; wings and tails keep their own time.
+        w.foes.walk[i] += dt * (if DRIFTS[kind] { c.gait * (if slow > 0.0 { 1.0 } else { 0.0 }) } else { std.f32.min(21.0, hyp(w.foes.vx[i], w.foes.vz[i]) * 4.4 / (c.tall * size)) })
         if slow > 0.0 { w.foes.yaw[i] = turn_to(w.foes.yaw[i], std.f32.atan2(ux + w.foes.vx[i] * 0.1, uz + w.foes.vz[i] * 0.1), std.f32.min(1.0, dt * 6.0)) }
         // Contact. Only so many can reach you at once.
         if alive && d < mine + 0.75 && w.foes.atk[i] <= 0.0 && slow > 0.0 && hits < 7 {
@@ -215,6 +246,7 @@ pub fn World.drive_foes(mut w: World) {
     // Everyone who landed a blow this step shares one wound, with diminishing returns.
     if hits > 0 { w.wound(pain / std.f32.sqrt(hits.to_f32())) }
     w.heat = mix(w.heat, heat, 0.2)
+    w.close = mix(w.close, close, 0.2)
     if w.foes.n > w.peak { w.peak = w.foes.n }
 }
 
@@ -248,7 +280,7 @@ pub fn World.drive_darts(mut w: World) {
         let y = w.ground(w.darts.x[i], w.darts.z[i]) + 1.0
         w.darts.y[i] = mix(w.darts.y[i], y, std.f32.min(1.0, w.dt * 3.0))
         let hit = hyp(w.darts.x[i] - w.p.x, w.darts.z[i] - w.p.z) < w.darts.r[i] + 0.45 && std.f32.abs(w.darts.y[i] - w.p.y - 1.0) < 1.7
-        if hit { w.wound(w.darts.dmg[i]) }
+        if hit { w.wound(w.darts.dmg[i]) } else if (i + w.tick) % 5 == 0 && w.fx_budget > 0i32 && std.f32.abs(w.darts.x[i] - w.p.x) + std.f32.abs(w.darts.z[i] - w.p.z) < 34.0 { w.spray(w.darts.x[i], w.darts.y[i], w.darts.z[i], 1.0, 0.0, TINT_FOE, 0.1, w.darts.r[i] * 0.7, 0.3, 0.0, 0.0, 0.0, 0.0) }
         if hit || w.darts.life[i] <= 0.0 {
             let j = w.darts.n - 1
             w.darts.n = j

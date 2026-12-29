@@ -1,11 +1,26 @@
 /// The player's body: running, dashing, leaping, gliding.
 namespace dread
 
+/// A press this recent still counts, and so does a floor this recently underfoot.
+pub const REMEMBER: f32 = 0.13
+pub const LEDGE: f32 = 0.1
+pub const DASH_TIME: f32 = 0.21
+/// Radians of stride per metre: a leg 0.86 m long swinging 0.8 radians each way covers this much ground.
+pub const STRIDE: f32 = 2.42
+
+/// Speed of a dash `t` seconds from its end: all of it at once, then handed back to the legs.
+pub fn dash_speed(t: f32, run: f32) -> f32 {
+    let u = 1.0 - std.f32.clamp(t / DASH_TIME, 0.0, 1.0)
+    mix(50.0, run + 4.0, u * u * u)
+}
+
 pub fn World.drive_player(mut w: World) {
     let dt = w.dt
     let q = w.p
     q.hurt = std.f32.max(0.0, q.hurt - dt * 3.0)
     q.guard = std.f32.max(0.0, q.guard - dt)
+    q.land = std.f32.max(0.0, q.land - dt * 5.5)
+    for g in 0..GHOSTS { w.ghosts[g * 6 + 5] = std.f32.max(0.0, w.ghosts[g * 6 + 5] - dt * 3.6) }
     if !q.alive { w.p = q; return }
     let i = w.in_
     let m = hyp(i.mx, i.mz)
@@ -17,33 +32,73 @@ pub fn World.drive_player(mut w: World) {
     q.stride = if moving && q.hurt < 0.3 { std.f32.min(1.0, q.stride + dt * 0.35) } else { std.f32.max(0.0, q.stride - dt * 2.5) }
     let floor_y = w.ground(q.x, q.z)
     let wade = floor_y < SEA - 0.5 && !q.air
-    let v = 5.7 * w.stats[SPEED] * (1.0 + 0.45 * q.stride) * (if wade { 0.72 } else { 1.0 }) * (if q.air { 1.12 } else { 1.0 })
+    let v = 5.9 * w.stats[SPEED] * (1.0 + 0.45 * q.stride) * (if wade { 0.72 } else { 1.0 }) * (if q.air { 1.12 } else { 1.0 })
     q.dash_cd = std.f32.max(0.0, q.dash_cd - dt)
-    if i.dash && q.dash_cd <= 0.0 {
-        q.dash_t = 0.2
+    q.want_dash = if i.dash { REMEMBER } else { std.f32.max(0.0, q.want_dash - dt) }
+    q.want_jump = if i.jump { REMEMBER } else { std.f32.max(0.0, q.want_jump - dt) }
+    q.ledge = if q.air { std.f32.max(0.0, q.ledge - dt) } else { LEDGE }
+    if q.want_dash > 0.0 && q.dash_cd <= 0.0 {
+        q.want_dash = 0.0
+        q.dash_t = DASH_TIME
         q.dash_cd = 2.0 / (0.5 + 0.5 * w.stats[HASTE])
         q.guard = std.f32.max(q.guard, 0.34)
         w.sound(18)
         let a = if moving { std.f32.atan2(dx, dz) } else { q.yaw }
         q.yaw = a
-        q.vx = std.f32.sin(a) * 38.0
-        q.vz = std.f32.cos(a) * 38.0
-        w.burst(q.x, q.y + 0.8, q.z, 22.0, 1.0, 10.0, 5.0, 0.18, 0.35, 1.0)
+        q.dash_x = std.f32.sin(a)
+        q.dash_z = std.f32.cos(a)
+        q.vy = std.f32.max(q.vy, 0.0)
+        w.shove(q.x, q.z, q.dash_x, q.dash_z)
+        w.mark(q.x, q.z, 2.6, TINT_WHITE, M_SHOCK, 0.3)
+        w.spray(q.x, q.y + 0.15, q.z, 12.0, 2.0, 13.0, 2.0, 0.55, 0.55, 0.5, -q.dash_x * 5.0, -q.dash_z * 5.0, 0.5)
+        w.kick_x -= q.dash_x * 0.5
+        w.kick_z -= q.dash_z * 0.5
+        w.punch = std.f32.max(w.punch, 0.35)
     }
     if q.dash_t > 0.0 {
         q.dash_t -= dt
-        w.burst(q.x, q.y + 0.9, q.z, 4.0, 0.0, 10.0, 1.2, 0.35, 0.3, 0.2)
+        let s = dash_speed(q.dash_t, v)
+        q.vx = q.dash_x * s
+        q.vz = q.dash_z * s
+        // Bodies are parted, not bumped into.
+        w.shove(q.x + q.dash_x, q.z + q.dash_z, q.dash_x, q.dash_z)
+        w.ghost(q)
+        w.spray(q.x, q.y + 0.9, q.z, 3.0, 1.0, TINT_WHITE, 1.4, 0.11, 0.3, 0.3, q.dash_x * 12.0, q.dash_z * 12.0, 0.9)
+        if q.dash_t <= 0.0 && !q.air {
+            // Heels down: a skid of dust and a settling squash.
+            q.land = 0.55
+            w.spray(q.x, q.y + 0.1, q.z, 11.0, 2.0, 13.0, 1.6, 0.6, 0.6, 0.7, q.dash_x * 5.5, q.dash_z * 5.5, 0.6)
+            w.spray(q.x, q.y + 0.1, q.z, 5.0, 4.0, 22.0, 2.4, 0.1, 0.6, 2.6, q.dash_x * 5.0, q.dash_z * 5.0, 0.3)
+        }
     } else {
-        let grip = std.f32.min(1.0, dt * (if q.air { 5.0 } else { 13.0 }))
-        q.vx = mix(q.vx, dx * v, grip)
-        q.vz = mix(q.vz, dz * v, grip)
+        // Steady push rather than a fraction of what is left: quick to start, quicker to stop or turn.
+        let tx = dx * v
+        let tz = dz * v
+        let ex = tx - q.vx
+        let ez = tz - q.vz
+        let gap = hyp(ex, ez)
+        let against = q.vx * dx + q.vz * dz < 0.0
+        let push = (if !moving { 62.0 } else if against { 88.0 } else { 54.0 }) * (if q.air { 0.42 } else { 1.0 })
+        let k = if gap > push * dt { push * dt / gap } else { 1.0 }
+        // Turning on your heel costs the ground something.
+        if moving && against && !q.air && hyp(q.vx, q.vz) > 3.0 { w.spray(q.x, q.y + 0.08, q.z, 4.0, 2.0, 13.0, 0.9, 0.38, 0.5, 0.5, q.vx * 0.6, q.vz * 0.6, 0.25); w.spray(q.x, q.y + 0.08, q.z, 1.0, 4.0, 22.0, 1.4, 0.06, 0.5, 2.0, q.vx * 0.5, q.vz * 0.5, 0.2) }
+        q.vx += ex * k
+        q.vz += ez * k
     }
-    if i.jump && (!q.air || q.jumps > 0u8) {
-        if q.air { q.jumps -= 1u8 } else { q.jumps = 1u8 }
+    let fresh = q.want_jump > 0.0
+    if fresh && (!q.air || q.ledge > 0.0 || q.jumps > 0u8) {
+        q.want_jump = 0.0
+        if q.air && q.ledge <= 0.0 {
+            q.jumps -= 1u8
+            w.mark(q.x, q.z, 2.0, TINT_WHITE, M_SHOCK, 0.3)
+            w.spray(q.x, q.y + 0.1, q.z, 12.0, 0.0, TINT_WHITE, 2.4, 0.16, 0.35, -1.0, 0.0, 0.0, -0.7)
+        } else { q.jumps = 1u8 }
         q.air = true
-        q.vy = 10.5
+        q.ledge = 0.0
+        q.vy = 11.4
+        q.land = 0.0
         w.sound(19)
-        w.burst(q.x, q.y + 0.1, q.z, 7.0, 2.0, 13.0, 3.0, 0.6, 0.6, 0.6)
+        w.spray(q.x, q.y + 0.1, q.z, 8.0, 2.0, 13.0, 2.6, 0.5, 0.55, 0.5, -q.vx * 0.2, -q.vz * 0.2, 0.4)
     }
     q.x += q.vx * dt
     q.z += q.vz * dt
@@ -59,19 +114,57 @@ pub fn World.drive_player(mut w: World) {
     }
     let g = std.f32.max(w.ground(q.x, q.z), SEA - 0.9)
     if q.air {
-        q.vy -= 26.0 * dt
-        if i.glide && q.vy < -2.2 { q.vy = -2.2 }
+        // Up fast, hang at the top, come down with intent. Letting go early makes a short hop.
+        let hang = std.f32.abs(q.vy) < 2.2 && i.glide
+        let pull = if q.vy > 0.0 { if i.glide { 27.0 } else { 46.0 } } else { 37.0 }
+        q.vy -= pull * (if hang { 0.62 } else { 1.0 }) * dt
+        if i.glide && q.vy < -2.4 {
+            q.vy = mix(q.vy, -2.4, std.f32.min(1.0, dt * 16.0))
+            if w.tick % 4 == 0 && w.spare() { w.spray(q.x, q.y + 1.5, q.z, 2.0, 1.0, TINT_WHITE, 0.4, 0.07, 0.4, 0.8, -q.vx * 0.25, -q.vz * 0.25, 0.9) }
+        }
         q.y += q.vy * dt
         if q.y <= g {
+            let hard = std.f32.clamp((-q.vy - 3.0) / 13.0, 0.0, 1.0)
             q.air = false
             q.jumps = 0u8
             q.y = g
-            if q.vy < -9.0 { w.burst(q.x, g + 0.1, q.z, 10.0, 2.0, 13.0, 4.0, 0.7, 0.6, 0.6) }
+            q.land = std.f32.max(q.land, hard)
+            if hard > 0.25 {
+                w.spray(q.x, g + 0.1, q.z, 8.0 + hard * 12.0, 2.0, 13.0, 2.6 + hard * 4.0, 0.45 + hard * 0.4, 0.6, 0.4, q.vx * 0.3, q.vz * 0.3, -0.5)
+                w.mark(q.x, q.z, 1.6 + hard * 1.8, 13.0, M_SHOCK, 0.32)
+                w.sound(24)
+            }
+            if hard > 0.7 { w.shake = std.f32.min(1.0, w.shake + 0.14); w.shove(q.x, q.z, 0.0, 0.0) }
             q.vy = 0.0
         }
     } else if g < q.y - 1.1 { q.air = true; q.vy = 0.0; q.jumps = 1u8 } else { q.y = mix(q.y, g, std.f32.min(1.0, dt * 18.0)) }
-    if moving && q.dash_t <= 0.0 { q.yaw = turn_to(q.yaw, std.f32.atan2(dx, dz), std.f32.min(1.0, dt * 14.0)) }
-    q.gait += hyp(q.vx, q.vz) * dt
+    // Turn to face, and bank into it.
+    let was = q.yaw
+    if moving && q.dash_t <= 0.0 { q.yaw = turn_to(q.yaw, std.f32.atan2(dx, dz), 1.0 - std.f32.exp(-dt * (if q.air { 9.0 } else { 17.0 }))) }
+    let turned = turn_to(0.0, q.yaw - was, 1.0) / dt
+    let pace = hyp(q.vx, q.vz)
+    q.lean = mix(q.lean, std.f32.clamp(-turned * pace * 0.0052, -0.42, 0.42), std.f32.min(1.0, dt * 11.0))
+    // Forward when pushing off, back when digging in.
+    let ahead = std.f32.sin(q.yaw)
+    let side = std.f32.cos(q.yaw)
+    let want = if moving { v } else { 0.0 }
+    let effort = std.f32.clamp((want - (q.vx * ahead + q.vz * side)) * 0.055, -0.3, 0.26)
+    let tip = if q.dash_t > 0.0 { 0.5 } else if q.air { if i.glide && q.vy < 0.0 { 0.34 } else { -0.16 + q.vy * 0.014 } } else { effort + pace * 0.013 }
+    q.tip = mix(q.tip, tip, std.f32.min(1.0, dt * 15.0))
+    // Feet turn with the ground, and say so when they land.
+    if !q.air && q.dash_t <= 0.0 { q.gait += pace * dt * STRIDE }
+    let foot = (q.gait / 3.14159).to_u64()
+    if foot != q.foot && !q.air && pace > 2.0 {
+        q.foot = foot
+        let out = if foot % 2 == 0 { 0.17 } else { -0.17 }
+        let fx = q.x + side * out
+        let fz = q.z - ahead * out
+        if wade { w.spray(fx, SEA + 0.05, fz, 7.0, 1.0, TINT_WHITE, 1.5, 0.09, 0.4, 2.6, q.vx * 0.2, q.vz * 0.2, 0.2) } else {
+            w.spray(fx, q.y + 0.06, fz, 2.0 + q.stride * 2.0, 2.0, 13.0, 0.5, 0.24 + pace * 0.02, 0.5, 0.45, -q.vx * 0.12, -q.vz * 0.12, 0.1)
+            if q.stride > 0.6 { w.spray(fx, q.y + 0.06, fz, 1.0, 4.0, 22.0, 0.8, 0.05, 0.5, 2.2, -q.vx * 0.2, -q.vz * 0.2, 0.1) }
+        }
+        w.sound(25)
+    }
     q.hp = std.f32.min(w.max_hp(), q.hp + w.stats[REGEN] * dt)
     if w.boons[BO_TRAIL] && moving {
         q.trail -= dt
@@ -82,5 +175,38 @@ pub fn World.drive_player(mut w: World) {
         }
     }
     w.p = q
-    w.light(q.x, q.z, 10.0, 0.42, 9.0)
+    w.light(q.x, q.z, 9.0, 0.5, 9.0)
+}
+
+/// Leave a copy of the hero hanging in the air.
+priv fn World.ghost(mut w: World, q: Player) {
+    if w.tick % 2 != 0 { return }
+    let at = (w.tick / 2 % GHOSTS) * 6
+    w.ghosts[at] = q.x
+    w.ghosts[at + 1] = q.y
+    w.ghosts[at + 2] = q.z
+    w.ghosts[at + 3] = q.yaw
+    w.ghosts[at + 4] = q.gait
+    w.ghosts[at + 5] = 1.0
+}
+
+/// A shoulder through the crowd: no harm done, but everyone within reach gives way.
+priv fn World.shove(mut w: World, x: f32, z: f32, dx: f32, dz: f32) {
+    let r: f32 = 2.1
+    for cz in cell_axis(z - r)..cell_axis(z + r) + 1 {
+        for cx in cell_axis(x - r)..cell_axis(x + r) + 1 {
+            let c = cell_id(cx, cz)
+            for k in w.cell_at[c]..w.cell_at[c + 1] {
+                let i = w.cell_items[k.to_u64()].to_u64()
+                if i >= w.foes.n { continue }
+                let ex = w.foes.x[i] - x
+                let ez = w.foes.z[i] - z
+                let e = hyp(ex, ez) + 0.05
+                if e > r { continue }
+                let push = 7.0 / (0.6 + CREATURE[w.foes.kind[i].to_u64()].mass)
+                w.foes.kx[i] = (ex / e + dx * 0.4) * push
+                w.foes.kz[i] = (ez / e + dz * 0.4) * push
+            }
+        }
+    }
 }

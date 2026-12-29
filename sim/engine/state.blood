@@ -11,6 +11,13 @@ pub const PET_MAX: u64 = 420
 pub const BOSS_MAX: u64 = 6
 pub const HORDES: u64 = 56
 pub const CHUNKS: u64 = 256
+/// The falling dead, and the marks blows leave on the ground. Looks only: nothing reads them back.
+pub const CORPSE_MAX: u64 = 720
+pub const MARK_MAX: u64 = 150
+pub const GHOSTS: u64 = 7
+pub const SOUNDS: u64 = 32
+/// Particles a step may ask for. At sixty steps a second and half a second each, the buffer never wraps onto the living.
+pub const FX_STEP: i32 = 640
 pub const CHUNK_PROPS: u64 = 56
 pub const GRID: u64 = 256
 /// Triggered casts pause for the rest of a step after this many hits.
@@ -45,6 +52,8 @@ pub struct Foes {
     toxin: Vec<f32>
     shock: Vec<f32>
     seed: Vec<f32>
+    /// Where the legs are: turned by ground covered, not by the clock.
+    walk: Vec<f32>
     /// Who gets credit for damage over time.
     owner: Vec<u8>
 }
@@ -77,8 +86,6 @@ pub const A_STRIKE: u8 = 3
 pub const A_BEAM: u8 = 4
 /// Hostile: telegraphed blow against the player.
 pub const A_DOOM: u8 = 5
-/// Decoration: a fading ground mark.
-pub const A_MARK: u8 = 6
 
 @derive(Copy)
 pub struct Zone {
@@ -102,7 +109,7 @@ pub struct Zone {
 @derive(Copy)
 pub struct Src { slot: u8, ab: u8, gen: u8, dmg: f32 }
 
-pub struct Gems { n: u64, x: Vec<f32>, y: Vec<f32>, z: Vec<f32>, val: Vec<f32>, kind: Vec<u8>, pull: Vec<f32> }
+pub struct Gems { n: u64, x: Vec<f32>, y: Vec<f32>, z: Vec<f32>, vx: Vec<f32>, vy: Vec<f32>, vz: Vec<f32>, val: Vec<f32>, kind: Vec<u8>, pull: Vec<f32> }
 pub const G_XP: u8 = 0
 pub const G_GOLD: u8 = 1
 pub const G_HEART: u8 = 2
@@ -113,7 +120,33 @@ pub const G_CHEST: u8 = 4
 pub struct Pet { x: f32, z: f32, y: f32, vx: f32, vz: f32, yaw: f32, cd: f32, life: f32, slot: u8, ab: u8, seed: f32, t: f32 }
 
 @derive(Copy)
-pub struct Boss { kind: u8, x: f32, y: f32, z: f32, yaw: f32, hp: f32, max: f32, r: f32, t: f32, cd: f32, move_id: u8, move_t: f32, ang: f32, flash: f32, tick: f32, burn: f32, awake: bool, dead: f32 }
+pub struct Boss { kind: u8, x: f32, y: f32, z: f32, yaw: f32, hp: f32, max: f32, r: f32, t: f32, cd: f32, move_id: u8, move_t: f32, ang: f32, flash: f32, tick: f32, burn: f32, awake: bool, dead: f32, rise: f32 }
+
+/// A body on its way out: thrown, crumbling, frozen or melting, then gone.
+@derive(Copy)
+pub struct Corpse {
+    mesh: u8
+    way: u8
+    /// Centre of the body, not its feet: it tumbles about its middle.
+    x: f32
+    y: f32
+    z: f32
+    vx: f32
+    vy: f32
+    vz: f32
+    yaw: f32
+    pitch: f32
+    spin: f32
+    size: f32
+    walk: f32
+    tint: f32
+    t: f32
+    life: f32
+}
+
+/// A fading print on the ground: burnt earth, frost, a shock ring.
+@derive(Copy)
+pub struct Mark { x: f32, z: f32, r: f32, tint: f32, kind: f32, t: f32, life: f32 }
 
 @derive(Copy)
 pub struct Slot { ab: u8, lvl: u32, cd: f32, ang: f32, tick: f32, dealt: f64, kills: u32, born: f32 }
@@ -159,6 +192,18 @@ pub struct Player {
     trail: f32
     gait: f32
     alive: bool
+    /// Presses remembered for a moment, and the grace after stepping off an edge.
+    want_jump: f32
+    want_dash: f32
+    ledge: f32
+    /// How hard the last landing was, fading; how far the body banks.
+    land: f32
+    lean: f32
+    tip: f32
+    dash_x: f32
+    dash_z: f32
+    /// Which half-stride the feet are on.
+    foot: u64
 }
 
 @derive(Copy)
@@ -231,6 +276,8 @@ pub struct World {
     // Director.
     spawn_acc: f32
     heat: f32
+    /// How many are near enough to matter; the far armies are scenery until they arrive.
+    close: f32
     event: u8
     event_t: f32
     event_next: f32
@@ -252,6 +299,23 @@ pub struct World {
     notes: Vec<f32>
     sfx: Vec<u32>
     shake: f32
+    corpses: Vec<Corpse>
+    corpse_at: u64
+    marks: Vec<Mark>
+    mark_at: u64
+    /// Where the hero just was, for the afterimages of a dash: x, y, z, yaw, stride, age.
+    ghosts: Vec<f32>
+    /// A shove for the camera, a pause for the clock and a nudge for the lens, read and cleared by the host.
+    kick_x: f32
+    kick_z: f32
+    jolt: f32
+    punch: f32
+    /// How much of your own magic is on screen, and how far it is turned down because of it.
+    load: f32
+    calm: f32
+    /// Counts down between gaining a level and being asked about it.
+    glory: f32
+    streak: f32
     timeline: Vec<f32>
     sample_t: f32
     refuge: u32
@@ -263,13 +327,13 @@ priv fn b0(n: u64) -> Vec<u8> { Vec.filled(n, 0u8) }
 pub fn World.blank(seed: u32, hero: u8, mode: u8) -> World {
     let w = World {
         seed: seed, rng: seed ^ 0x9e3779b9u32, hero: hero, mode: mode, time: 0.0, dt: 0.016, tick: 0
-        p: Player { x: 6.0, y: 20.0, z: 14.0, vx: 0.0, vy: 0.0, vz: 0.0, yaw: 0.0, hp: 100.0, air: false, jumps: 0, dash_cd: 0.0, dash_t: 0.0, guard: 2.0, hurt: 0.0, still: 0.0, stride: 0.0, trail: 0.0, gait: 0.0, alive: true }
+        p: Player { x: 6.0, y: 20.0, z: 14.0, vx: 0.0, vy: 0.0, vz: 0.0, yaw: 0.0, hp: 100.0, air: false, jumps: 0, dash_cd: 0.0, dash_t: 0.0, guard: 2.0, hurt: 0.0, still: 0.0, stride: 0.0, trail: 0.0, gait: 0.0, alive: true, want_jump: 0.0, want_dash: 0.0, ledge: 0.0, land: 0.0, lean: 0.0, tip: 0.0, dash_x: 0.0, dash_z: 0.0, foot: 0 }
         in_: Input { mx: 0.0, mz: 0.0, ax: 0.0, az: 1.0, aim: false, jump: false, dash: false, glide: false }
-        foes: Foes { n: 0, x: f0(FOE_MAX), y: f0(FOE_MAX), z: f0(FOE_MAX), vx: f0(FOE_MAX), vz: f0(FOE_MAX), kx: f0(FOE_MAX), kz: f0(FOE_MAX), yaw: f0(FOE_MAX), hp: f0(FOE_MAX), kind: b0(FOE_MAX), rank: b0(FOE_MAX), flash: f0(FOE_MAX), atk: f0(FOE_MAX), rise: f0(FOE_MAX), burn: f0(FOE_MAX), chill: f0(FOE_MAX), frozen: f0(FOE_MAX), toxin: f0(FOE_MAX), shock: f0(FOE_MAX), seed: f0(FOE_MAX), owner: b0(FOE_MAX) }
+        foes: Foes { n: 0, x: f0(FOE_MAX), y: f0(FOE_MAX), z: f0(FOE_MAX), vx: f0(FOE_MAX), vz: f0(FOE_MAX), kx: f0(FOE_MAX), kz: f0(FOE_MAX), yaw: f0(FOE_MAX), hp: f0(FOE_MAX), kind: b0(FOE_MAX), rank: b0(FOE_MAX), flash: f0(FOE_MAX), atk: f0(FOE_MAX), rise: f0(FOE_MAX), burn: f0(FOE_MAX), chill: f0(FOE_MAX), frozen: f0(FOE_MAX), toxin: f0(FOE_MAX), shock: f0(FOE_MAX), seed: f0(FOE_MAX), walk: f0(FOE_MAX), owner: b0(FOE_MAX) }
         shots: Shots { n: 0, x: f0(SHOT_MAX), y: f0(SHOT_MAX), z: f0(SHOT_MAX), vx: f0(SHOT_MAX), vz: f0(SHOT_MAX), r: f0(SHOT_MAX), dmg: f0(SHOT_MAX), life: f0(SHOT_MAX), age: f0(SHOT_MAX), pierce: Vec.filled(SHOT_MAX, 0i32), slot: b0(SHOT_MAX), ab: b0(SHOT_MAX), gen: b0(SHOT_MAX), last: Vec.filled(SHOT_MAX, 0u32), tick: f0(SHOT_MAX) }
         darts: Darts { n: 0, x: f0(DART_MAX), y: f0(DART_MAX), z: f0(DART_MAX), vx: f0(DART_MAX), vz: f0(DART_MAX), dmg: f0(DART_MAX), life: f0(DART_MAX), r: f0(DART_MAX), tint: f0(DART_MAX) }
         zones: Vec.with_capacity(AREA_MAX)
-        gems: Gems { n: 0, x: f0(GEM_MAX), y: f0(GEM_MAX), z: f0(GEM_MAX), val: f0(GEM_MAX), kind: b0(GEM_MAX), pull: f0(GEM_MAX) }
+        gems: Gems { n: 0, x: f0(GEM_MAX), y: f0(GEM_MAX), z: f0(GEM_MAX), vx: f0(GEM_MAX), vy: f0(GEM_MAX), vz: f0(GEM_MAX), val: f0(GEM_MAX), kind: b0(GEM_MAX), pull: f0(GEM_MAX) }
         pets: Vec.with_capacity(PET_MAX), bosses: Vec.with_capacity(BOSS_MAX), hordes: Vec.with_capacity(HORDES)
         slots: Vec.with_capacity(8), stats: f0(STATS), boons: Vec.filled(BOONS, false), banned: Vec.filled(BASE_ABILITIES, false), known: Vec.filled(NAMED_ABILITIES, false)
         cell_of: Vec.filled(FOE_MAX, 0u32), cell_at: Vec.filled(GRID * GRID + 1, 0u32), cell_items: Vec.filled(FOE_MAX, 0u32)
@@ -280,8 +344,8 @@ pub fn World.blank(seed: u32, hero: u8, mode: u8) -> World {
         level: 1u32, xp: 0.0, soul: 0.0, need: 5.0, pending: 0u32, offers: [], offer_kind: 0u8, rerolls: 2u32, banishes: 1u32
         gold: 0.0, embers: 0.0, kills: 0, dealt: 0.0, peak: 0, kill_rate: 0.0, slain: 0u32, fused: 0u32
         visited: Vec.filled(REGIONS, false), zone_id: 0, here: Blend { w: [0.0; 10], top: 0 }, phoenix_used: false, harvest: 0
-        spawn_acc: 0.0, heat: 0.0, event: 0u8, event_t: 0.0, event_next: 70.0, boss_next: 270.0, storm_t: 0.0, wish: 0.0, ex: 0.0, ez: 0.0, hits: 0u32, sub_budget: 0i32, fx_budget: 0i32
-        fx: [], arcs: [], lights: [], numbers: [], notes: [], sfx: Vec.filled(24, 0u32), shake: 0.0, timeline: [], sample_t: 0.0, refuge: 0u32
+        spawn_acc: 0.0, heat: 0.0, close: 0.0, event: 0u8, event_t: 0.0, event_next: 70.0, boss_next: 270.0, storm_t: 0.0, wish: 0.0, ex: 0.0, ez: 0.0, hits: 0u32, sub_budget: 0i32, fx_budget: 0i32
+        fx: [], arcs: [], lights: [], numbers: [], notes: [], sfx: Vec.filled(SOUNDS, 0u32), shake: 0.0, corpses: Vec.with_capacity(CORPSE_MAX), corpse_at: 0, marks: Vec.with_capacity(MARK_MAX), mark_at: 0, ghosts: f0(GHOSTS * 6), kick_x: 0.0, kick_z: 0.0, jolt: 0.0, punch: 0.0, load: 0.0, calm: 1.0, glory: 0.0, streak: 0.0, timeline: [], sample_t: 0.0, refuge: 0u32
     }
     for i in 0..STATS { w.stats[i] = STAT_BASE[i] }
     w
@@ -301,14 +365,42 @@ pub fn World.rnd(mut w: World) -> f32 {
 pub fn World.span(mut w: World, a: f32, b: f32) -> f32 { a + (b - a) * w.rnd() }
 pub fn World.dice(mut w: World, n: u64) -> u64 { std.num.min((w.rnd() * n.to_f32()).to_u64(), n - 1) }
 
-/// Particle burst. Kinds: 0 glow, 1 streak, 2 smoke, 3 ember, 4 chunk.
+/// Particle burst, thrown every way. Kinds are listed at the top of web/shaders/particle.wgsl.
 pub fn World.burst(mut w: World, x: f32, y: f32, z: f32, count: f32, kind: f32, tint: f32, spread: f32, size: f32, life: f32, up: f32) {
-    if w.fx_budget <= 0i32 { return }
-    w.fx_budget -= 1i32
-    let v: [f32; 12] = [x, y, z, count, kind, tint, spread, size, life, up, w.rnd(), 0.0]
-    for q in v { w.fx.push(q) }
+    w.emit([x, y, z, count, kind, tint, spread, size, life, up, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
 }
-/// Ribbon from a to b. Kinds: 0 lightning, 1 beam, 2 tether.
+/// The same with a wind behind it: `(dx, dz)` is added to every spark, and they start anywhere in a
+/// disc `wide` metres across. A negative `wide` starts them on its rim instead.
+pub fn World.spray(mut w: World, x: f32, y: f32, z: f32, count: f32, kind: f32, tint: f32, spread: f32, size: f32, life: f32, up: f32, dx: f32, dz: f32, wide: f32) {
+    w.emit([x, y, z, count, kind, tint, spread, size, life, up, dx, dz, wide, 0.0, 0.0, 0.0])
+}
+/// Sparks that know where the middle is: `round` metres a second about it, `out` away from it.
+pub fn World.whirl(mut w: World, x: f32, y: f32, z: f32, count: f32, kind: f32, tint: f32, spread: f32, size: f32, life: f32, up: f32, wide: f32, round: f32, out: f32) {
+    w.emit([x, y, z, count, kind, tint, spread, size, life, up, 0.0, 0.0, wide, round, out, 0.0])
+}
+priv fn World.emit(mut w: World, v: [f32; 16]) {
+    // Warnings, rewards and the hero keep a reserve that spells cannot spend.
+    let loud = v[5] > 7.5 && v[5] < 12.5
+    let room = w.fx_budget + (if loud { 260i32 } else { 0i32 })
+    if room <= 0i32 { return }
+    let n = std.f32.min(v[3] * (if v[5] < 7.5 { 0.35 + 0.65 * w.calm } else { 1.0 }), room.to_f32())
+    w.fx_budget -= n.to_i32() + 1i32
+    for i in 0..16 { w.fx.push(if i == 3 { n } else { v[i] }) }
+}
+/// Trails and dust: only when the important things have had their share.
+@inline
+pub fn World.spare(w: World) -> bool { w.fx_budget > 330i32 }
+/// Push the lens away from a blow at (x, z), softer with distance, and rattle it.
+pub fn World.thump(mut w: World, x: f32, z: f32, power: f32) {
+    let dx = w.p.x - x
+    let dz = w.p.z - z
+    let d = hyp(dx, dz) + 0.01
+    let k = power / (1.0 + d * d * 0.004)
+    w.kick_x += dx / d * k
+    w.kick_z += dz / d * k
+    w.shake = std.f32.min(1.0, w.shake + k * 0.55)
+}
+/// Ribbon from a to b. Kinds: 0 lightning, 1 beam, 2 tether, 3 a streak that tapers towards a.
 pub fn World.arc(mut w: World, ax: f32, ay: f32, az: f32, bx: f32, by: f32, bz: f32, wide: f32, kind: f32, tint: f32, life: f32) {
     if w.arcs.len() > 12000 { return }
     let v: [f32; 12] = [ax, ay, az, wide, bx, by, bz, kind, tint, life, w.rnd(), 0.0]
@@ -319,7 +411,8 @@ pub fn World.light(mut w: World, x: f32, z: f32, r: f32, power: f32, tint: f32) 
     w.lights.push(x)
     w.lights.push(z)
     w.lights.push(r)
-    w.lights.push(power)
+    // Your own magic dims as it piles up, and each light adds less the more there are; warnings and rewards never dim.
+    w.lights.push(if tint < 7.5 { power * w.calm / (1.0 + w.lights.len().to_f32() / 150.0) } else { power })
     w.lights.push(tint)
     w.lights.push(0.0)
 }

@@ -1,0 +1,407 @@
+/// How things look when they are hit, burst, fall and arrive. Nothing here decides who wins: take
+/// this file away and every number in a run stays the same shape.
+namespace dread
+
+// Decal kinds this file asks for; the whole list is above `World.decals`.
+pub const M_SCORCH: f32 = 5.0
+pub const M_SHOCK: f32 = 9.0
+pub const M_SIGIL: f32 = 10.0
+pub const M_CRACK: f32 = 11.0
+
+/// What each creature is made of, as a particle tint: 14 bone, 15 flesh, 16 bark, 17 stone, 18 chitin,
+/// 19 slime, 20 brass, 21 ash. Below 14 it is made of magic and comes apart as light.
+pub const MATTER: [f32; 34] = [
+    14.0, 14.0, 20.0, 15.0, 14.0, 15.0, 15.0, 0.0, 21.0, 17.0, 15.0, 16.0, 18.0, 18.0, 15.0, 4.0, 17.0
+    5.0, 17.0, 20.0, 3.0, 3.0, 5.0, 1.0, 19.0, 15.0, 17.0, 16.0, 18.0, 21.0, 1.0, 14.0, 20.0, 3.0
+]
+/// Things that fly, float or slither move to a clock; everything else moves to the ground passing under it.
+pub const DRIFTS: [bool; 26] = [
+    false, false, false, false, false, false, false, true, true, false, false, false, false, false, true, false, false
+    true, true, false, true, false, true, false, false, true
+]
+
+// Ways to go.
+const D_THROWN: u8 = 0
+const D_BURNT: u8 = 1
+const D_FROZEN: u8 = 2
+const D_SHOCKED: u8 = 3
+const D_SWALLOWED: u8 = 4
+const D_MELTED: u8 = 5
+const D_RISEN: u8 = 6
+const D_CRUMBLED: u8 = 7
+
+/// Leave a print on the ground.
+pub fn World.mark(mut w: World, x: f32, z: f32, r: f32, tint: f32, kind: f32, life: f32) {
+    let q = Mark { x: x, z: z, r: r, tint: tint, kind: kind, t: 0.0, life: life }
+    if w.marks.len() < MARK_MAX { w.marks.push(q); return }
+    w.mark_at = (w.mark_at + 1) % MARK_MAX
+    w.marks[w.mark_at] = q
+}
+
+/// Sparks off a blow, thrown the way it was travelling.
+pub fn World.strike_sparks(mut w: World, i: u64, school: u8, crit: bool, kx: f32, kz: f32) {
+    let c = CREATURE[w.foes.kind[i].to_u64()]
+    let x = w.foes.x[i]
+    let y = w.foes.y[i] + c.tall * 0.55
+    let z = w.foes.z[i]
+    let m = hyp(kx, kz) + 0.01
+    let ux = kx / m
+    let uz = kz / m
+    if crit {
+        w.spray(x - ux * c.r, y + 0.2, z - uz * c.r, 1.0, 6.0, TINT_GOLD, 0.0, 0.85 + c.r * 0.5, 0.2, 0.0, 0.0, 0.0, 0.0)
+        w.spray(x, y, z, 5.0, 1.0, TINT_GOLD, 3.5, 0.13, 0.32, 1.6, ux * 9.0, uz * 9.0, 0.1)
+    }
+    if w.fx_budget < 200i32 { return }
+    // While there are few of them every single blow is an event; in a crowd the crowd is.
+    let few = w.kill_rate < 25.0
+    if few && !crit { w.spray(x - ux * c.r * 0.8, y, z - uz * c.r * 0.8, 1.0, 6.0, TINT_WHITE, 0.0, 0.5 + c.r * 0.5, 0.13, 0.0, 0.0, 0.0, 0.0) }
+    w.spray(x - ux * c.r * 0.6, y, z - uz * c.r * 0.6, if few { 8.0 } else { 3.0 }, 1.0, school.to_f32(), 3.2, if few { 0.12 } else { 0.09 }, 0.26, 1.4, ux * 10.0, uz * 10.0, 0.1)
+}
+
+/// A foe is dead: decide how it goes. `(kx, kz)` is how fast it was already being thrown.
+pub fn World.fall(mut w: World, i: u64, school: u8, crit: bool) {
+    let k = w.foes.kind[i].to_u64()
+    let c = CREATURE[k]
+    let rank = w.foes.rank[i]
+    let x = w.foes.x[i]
+    let z = w.foes.z[i]
+    let far = hyp(x - w.p.x, z - w.p.z)
+    // Out past the crowd nobody would see it.
+    if far > 75.0 { return }
+    let size = (0.9 + 0.2 * w.foes.seed[i]) * (if rank == 0u8 { 1.0 } else if rank == 1u8 { 1.45 } else { 2.1 })
+    // The blow decides the way it goes. Its own run only counts when nothing threw it, or it would die lunging at you.
+    let blow = hyp(w.foes.kx[i], w.foes.kz[i])
+    let shove = if blow > 0.35 { std.f32.max(1.5, 4.6 / (blow * (0.6 + 0.4 * c.mass))) } else { 1.5 }
+    let own = if blow > 0.35 { 0.0 } else { 0.4 }
+    let kx = w.foes.kx[i] * shove + w.foes.vx[i] * own
+    let kz = w.foes.kz[i] * shove + w.foes.vz[i] * own
+    let m = hyp(kx, kz) + 0.01
+    let cap = std.f32.min(1.0, 15.0 / m)
+    let hard = blow * 1.5 > 4.0
+    let matter = MATTER[k]
+    let frozen = w.foes.frozen[i] > 0.0
+    let dice = w.rnd()
+    let brittle = matter == 14.0 || matter == 17.0 || matter == 20.0
+    let way = if frozen { D_FROZEN } else if hard && dice < 0.45 { D_THROWN } else {
+        match school {
+            0 => D_BURNT
+            1 => if dice < 0.75 { D_FROZEN } else { D_CRUMBLED }
+            2 => D_SHOCKED
+            3 => D_SWALLOWED
+            4 => D_MELTED
+            5 => D_RISEN
+            7 => if brittle { D_CRUMBLED } else { D_RISEN }
+            _ => if brittle { D_CRUMBLED } else { D_THROWN }
+        }
+    }
+    let light = 1.0 / (0.7 + 0.3 * c.mass)
+    let q = Corpse {
+        mesh: k.to_u8(), way: way, x: x, y: w.foes.y[i] + c.tall * size * 0.5, z: z
+        vx: kx * cap, vy: 0.0, vz: kz * cap, yaw: w.foes.yaw[i], pitch: 0.0, spin: 0.0, size: size, walk: w.foes.walk[i]
+        tint: if frozen { 1.0 } else { school.to_f32() }
+        // Everyone caught by one blow does not go on the same frame: it ripples.
+        t: -w.rnd() * 0.07, life: 0.55
+    }
+    match way {
+        D_THROWN => {
+            let v = 4.2 + 5.0 * w.rnd()
+            q.vx = kx * cap * (0.7 + light) + w.span(-1.0, 1.0)
+            q.vz = kz * cap * (0.7 + light) + w.span(-1.0, 1.0)
+            q.vy = v * (0.45 + 0.55 * std.f32.min(1.0, light)) * (if crit { 1.4 } else { 1.0 })
+            q.yaw = std.f32.atan2(-q.vx, -q.vz)
+            q.spin = -w.span(5.0, 13.0) * std.f32.min(1.2, light)
+            q.life = 0.85
+        }
+        D_BURNT => { q.life = 0.72; q.spin = w.span(-0.5, 0.9) }
+        D_FROZEN => { q.life = w.span(0.12, 0.34); q.vx *= 0.3; q.vz *= 0.3 }
+        D_SHOCKED => { q.life = 0.42; q.vy = 1.6; q.spin = w.span(-2.5, 2.5) }
+        D_SWALLOWED => { q.life = 0.38; q.vx *= 0.2; q.vz *= 0.2; q.spin = w.span(-5.0, 5.0) }
+        D_MELTED => { q.life = 0.8 }
+        D_RISEN => { q.life = 0.7; q.vy = 1.5; q.spin = w.span(-1.2, 1.2); q.vx *= 0.3; q.vz *= 0.3 }
+        _ => { q.life = 0.3 }
+    }
+    if rank > 0u8 { q.life *= 1.6 }
+    if w.corpses.len() < CORPSE_MAX { w.corpses.push(q) } else { w.corpse_at = (w.corpse_at + 1) % CORPSE_MAX; w.corpses[w.corpse_at] = q }
+}
+
+/// What a body leaves in the air as it goes.
+priv fn World.crumbs(mut w: World, q: Corpse) {
+    let c = CREATURE[q.mesh.to_u64()]
+    let matter = MATTER[q.mesh.to_u64()]
+    let r = c.r * q.size
+    let n = 2.0 + r * 4.0
+    let grain = 0.07 + r * 0.075
+    match q.way {
+        D_FROZEN => {
+            w.spray(q.x, q.y, q.z, n * 1.6, 4.0, 1.0, 3.4, grain * 1.15, 0.8, 3.0, q.vx * 0.5, q.vz * 0.5, r * 0.6)
+            w.spray(q.x, q.y, q.z, 2.0, 2.0, 23.0, 1.4, 0.5 + r * 0.6, 0.5, 0.3, 0.0, 0.0, r * 0.4)
+            w.sound(24)
+        }
+        D_BURNT => {
+            w.spray(q.x, q.y - c.tall * 0.2, q.z, n, 3.0, 0.0, 0.8, 0.1 + r * 0.03, 1.1, 2.6, 0.0, 0.0, r * 0.7)
+            w.spray(q.x, q.y - c.tall * 0.3, q.z, 1.0 + r, 2.0, 21.0, 0.6, 0.4 + r * 0.5, 0.8, 0.9, 0.0, 0.0, r * 0.4)
+        }
+        D_SHOCKED => { w.spray(q.x, q.y, q.z, n * 1.3, 1.0, 2.0, 6.0, 0.1, 0.3, 1.0, 0.0, 0.0, r * 0.6) }
+        D_SWALLOWED => { w.whirl(q.x, q.y, q.z, n * 1.4, 10.0, 3.0, 0.3, 0.1 + r * 0.03, 0.28, 0.0, -(r + 1.1), 1.5, -6.0) }
+        D_MELTED => {
+            w.spray(q.x, q.y - c.tall * 0.3, q.z, n, 13.0, 19.0, 2.4, 0.09 + r * 0.04, 0.6, 2.6, 0.0, 0.0, r * 0.6)
+            w.spray(q.x, q.y - c.tall * 0.3, q.z, 1.0 + r, 14.0, 4.0, 0.6, 0.16, 1.2, 0.8, 0.0, 0.0, r)
+        }
+        D_RISEN => { w.spray(q.x, q.y, q.z, n, 9.0, q.tint, 0.7, 0.12, 0.9, 2.6, 0.0, 0.0, r * 0.7) }
+        _ => {
+            if matter < 13.5 { w.spray(q.x, q.y, q.z, n, 3.0, matter, 2.6, 0.13, 0.7, 1.4, q.vx * 0.4, q.vz * 0.4, r * 0.5) } else { w.spray(q.x, q.y, q.z, n * 1.5, 4.0, matter, 2.8, grain, 0.9, 3.2, q.vx * 0.7, q.vz * 0.7, r * 0.6) }
+            if matter == 20.0 { w.spray(q.x, q.y, q.z, 4.0, 1.0, 6.0, 5.0, 0.09, 0.35, 2.0, 0.0, 0.0, 0.2) }
+            w.spray(q.x, q.y - c.tall * 0.3, q.z, 1.0 + r, 2.0, 13.0, 0.9, 0.35 + r * 0.45, 0.55, 0.5, q.vx * 0.2, q.vz * 0.2, r * 0.5)
+        }
+    }
+}
+
+pub fn World.drive_corpses(mut w: World) {
+    let dt = w.dt
+    let i: u64 = 0
+    while i < w.corpses.len() {
+        let q = w.corpses[i]
+        let before = q.t
+        q.t += dt
+        // Frozen bodies hold, then go all at once; the rest shed as they start to come apart.
+        let when = if q.way == D_FROZEN { q.life } else if q.way == D_THROWN { q.life * 0.62 } else { 0.0 }
+        if before < when && q.t >= when { w.crumbs(q) }
+        if q.t >= q.life { evict(mut w.corpses, i); continue }
+        if q.t > 0.0 {
+            let half = CREATURE[q.mesh.to_u64()].tall * q.size * 0.5
+            let pull: f32 = match q.way { D_THROWN => 24.0, D_SHOCKED => 3.0, D_RISEN => -3.5, D_SWALLOWED => -2.0, _ => 20.0 }
+            q.vy -= pull * dt
+            q.x += q.vx * dt
+            q.y += q.vy * dt
+            q.z += q.vz * dt
+            q.pitch += q.spin * dt
+            // Lying down it is thinner than it is tall.
+            let low = w.ground(q.x, q.z) + half * (0.35 + 0.65 * std.f32.abs(std.f32.cos(q.pitch)))
+            if q.y < low {
+                q.y = low
+                if q.vy < -5.0 && w.spare() { w.spray(q.x, low - half * 0.4, q.z, 2.0, 2.0, 13.0, 0.9, 0.4 + half * 0.4, 0.45, 0.4, q.vx * 0.3, q.vz * 0.3, half * 0.4) }
+                q.vy = if q.vy < -4.0 { -q.vy * 0.32 } else { 0.0 }
+                q.vx *= 0.55
+                q.vz *= 0.55
+                q.spin *= 0.4
+            }
+            let drag = std.f32.max(0.0, 1.0 - (if q.way == D_THROWN { 0.9 } else { 5.5 }) * dt)
+            q.vx *= drag
+            q.vz *= drag
+        }
+        w.corpses[i] = q
+        i += 1
+    }
+    let k: u64 = 0
+    while k < w.marks.len() {
+        w.marks[k].t += dt
+        if w.marks[k].t >= w.marks[k].life { evict(mut w.marks, k) } else { k += 1 }
+    }
+}
+
+/// How a body is drawn on its way out: turned about its middle, squashed, tinted and eaten away.
+pub fn corpse_pose(q: Corpse) -> [f32; 12] {
+    let u = std.f32.clamp(q.t / q.life, 0.0, 1.0)
+    let half = CREATURE[q.mesh.to_u64()].tall * q.size * 0.5
+    let gone: f32 = 0.0
+    let flat: f32 = 0.0
+    let amt: f32 = 0.0
+    let size = q.size
+    match q.way {
+        D_FROZEN => { amt = 0.86 }
+        D_BURNT => { gone = u; amt = 0.3; flat = u * 0.5 }
+        D_SHOCKED => { gone = u * u; amt = if (q.t * 34.0).to_u64() % 2 == 0 { 0.9 } else { 0.1 } }
+        D_SWALLOWED => { gone = u * 0.4; amt = 0.45 + u * 0.4; size *= 1.0 - u * u * 0.9 }
+        D_MELTED => { flat = std.f32.min(1.0, u * 1.7); amt = 0.5; gone = std.f32.max(0.0, u * 2.0 - 1.0) }
+        D_RISEN => { gone = u; amt = 0.35 + u * 0.5 }
+        D_THROWN => { gone = std.f32.max(0.0, (u - 0.6) * 2.5) }
+        _ => { gone = 0.2 + u * 0.8; flat = u }
+    }
+    let shown = half * size / q.size
+    let up = std.f32.cos(q.pitch) * shown
+    let along = std.f32.sin(q.pitch) * shown
+    // Killed this instant: still white from it, less so by what darkens or drowns. A negative flash is how far it has come apart.
+    let flash = if q.t < 0.03 && q.way != D_FROZEN { if q.way == D_THROWN || q.way == D_CRUMBLED { 0.95 } else { 0.5 } } else { -gone }
+    [q.x - std.f32.sin(q.yaw) * along, q.y - up, q.z - std.f32.cos(q.yaw) * along, q.yaw, size, q.walk, flash, flat, q.tint, amt, std.f32.rem_euclid(q.pitch + 3.14159, 6.28318) - 3.14159, 0.25]
+}
+
+/// The end of something that mattered: an elite, a champion.
+pub fn World.finale(mut w: World, x: f32, z: f32, rank: u8, matter: f32) {
+    let y = w.ground(x, z)
+    let k: f32 = if rank == 2u8 { 1.0 } else { 0.55 }
+    w.mark(x, z, 3.5 + k * 8.0, TINT_WHITE, M_SHOCK, 0.36 + k * 0.2)
+    w.mark(x, z, 2.0 + k * 3.0, 0.0, M_CRACK, 2.4)
+    w.spray(x, y + 1.0, z, 16.0 + k * 22.0, 4.0, if matter < 13.5 { 17.0 } else { matter }, 6.0 + k * 4.0, 0.16 + k * 0.1, 1.3, 6.0 + k * 3.0, 0.0, 0.0, 0.8)
+    w.spray(x, y + 1.0, z, 18.0 + k * 26.0, 1.0, TINT_GOLD, 12.0 + k * 6.0, 0.16, 0.5, 4.0, 0.0, 0.0, 0.3)
+    w.spray(x, y + 0.6, z, 6.0 + k * 8.0, 2.0, 13.0, 4.0 + k * 3.0, 1.1 + k, 1.1, 1.4, 0.0, 0.0, 1.0)
+    w.spray(x, y + 1.4, z, 1.0, 6.0, TINT_WHITE, 0.0, 3.0 + k * 3.0, 0.24, 0.0, 0.0, 0.0, 0.0)
+    w.light(x, z, 12.0 + k * 12.0, 1.6, TINT_GOLD)
+    w.thump(x, z, 0.35 + k * 0.5)
+    w.jolt = std.f32.max(w.jolt, 0.035 + k * 0.05)
+    w.push_back(x, z, 5.0 + k * 5.0, 6.0 + k * 6.0)
+}
+
+/// Throw everyone clear of a point without hurting them.
+pub fn World.push_back(mut w: World, x: f32, z: f32, r: f32, power: f32) {
+    for cz in cell_axis(z - r)..cell_axis(z + r) + 1 {
+        for cx in cell_axis(x - r)..cell_axis(x + r) + 1 {
+            let c = cell_id(cx, cz)
+            for k in w.cell_at[c]..w.cell_at[c + 1] {
+                let i = w.cell_items[k.to_u64()].to_u64()
+                if i >= w.foes.n { continue }
+                let ex = w.foes.x[i] - x
+                let ez = w.foes.z[i] - z
+                let e = hyp(ex, ez) + 0.05
+                if e > r { continue }
+                let push = power * (1.3 - e / r) / (0.5 + 0.5 * std.f32.sqrt(CREATURE[w.foes.kind[i].to_u64()].mass))
+                w.foes.kx[i] += ex / e * push
+                w.foes.kz[i] += ez / e * push
+            }
+        }
+    }
+}
+
+/// The burst of an explosion, in the manner of its school.
+pub fn World.bloom(mut w: World, x: f32, z: f32, r: f32, school: u8) {
+    let y = w.ground(x, z)
+    let k = std.f32.sqrt(r)
+    let tint = school.to_f32()
+    match school {
+        0 => {
+            w.spray(x, y + 0.4, z, 7.0 + r * 2.6, 5.0, 0.0, r * 0.9, 0.5 + r * 0.2, 0.5, 3.4, 0.0, 0.0, r * 0.45)
+            w.spray(x, y + 0.5, z, 6.0 + r * 1.6, 3.0, 0.0, r * 2.2, 0.13, 1.2, 4.0, 0.0, 0.0, r * 0.4)
+            w.spray(x, y + 0.5, z, 5.0 + r, 4.0, 21.0, r * 1.5, 0.1 + r * 0.02, 0.9, 5.0, 0.0, 0.0, r * 0.3)
+            w.spray(x, y + 0.9, z, 2.0 + r * 0.8, 2.0, 21.0, r * 0.6, r * 0.34, 1.3, 2.4, 0.0, 0.0, r * 0.4)
+            w.mark(x, z, r, 0.0, M_SCORCH, 2.6)
+        }
+        1 => {
+            w.spray(x, y - 0.1, z, 6.0 + r * 1.8, 12.0, 1.0, r * 0.22, 0.55 + r * 0.17, 0.75, 0.0, 0.0, 0.0, r * 0.8)
+            w.spray(x, y + 0.5, z, 6.0 + r * 1.6, 4.0, 1.0, r * 1.3, 0.1 + r * 0.012, 0.8, 4.0, 0.0, 0.0, r * 0.4)
+            w.spray(x, y + 0.4, z, 3.0 + r * 0.7, 2.0, 23.0, r * 0.9, r * 0.3, 0.8, 0.5, 0.0, 0.0, r * 0.5)
+            w.spray(x, y + 1.0, z, 8.0, 9.0, 1.0, r * 0.7, 0.09, 1.3, 1.2, 0.0, 0.0, r * 0.7)
+            w.mark(x, z, r, 1.0, M_SCORCH, 2.2)
+        }
+        2 => {
+            w.spray(x, y + 0.3, z, 12.0 + r * 4.0, 1.0, 2.0, r * 4.4, 0.13, 0.3, 2.6, 0.0, 0.0, 0.2)
+            w.spray(x, y + 0.8, z, 1.0, 6.0, 2.0, 0.0, r * 0.95, 0.16, 0.0, 0.0, 0.0, 0.0)
+            w.spray(x, y + 0.3, z, 3.0 + r, 4.0, 22.0, r * 1.4, 0.1, 0.8, 5.0, 0.0, 0.0, r * 0.2)
+            w.mark(x, z, r * 1.1, 2.0, M_SHOCK, 0.26)
+            w.mark(x, z, r * 0.8, 2.0, M_SCORCH, 1.6)
+        }
+        3 => {
+            w.whirl(x, y + 0.7, z, 12.0 + r * 3.0, 10.0, 3.0, 0.4, 0.13 + r * 0.01, 0.3, 0.3, -(r * 1.05), r * 0.8, -r * 2.8)
+            w.spray(x, y + 0.7, z, 4.0 + r, 2.0, 3.0, r * 0.9, r * 0.3, 0.8, 0.8, 0.0, 0.0, r * 0.3)
+            w.mark(x, z, r, 3.0, M_SCORCH, 1.9)
+        }
+        4 => {
+            w.spray(x, y - 0.1, z, 5.0 + r * 1.6, 12.0, 16.0, r * 0.2, 0.6 + r * 0.16, 0.8, 0.0, 0.0, 0.0, r * 0.75)
+            w.spray(x, y + 0.3, z, 6.0 + r * 1.6, 4.0, 22.0, r * 1.2, 0.12 + r * 0.012, 0.9, 5.0, 0.0, 0.0, r * 0.5)
+            w.spray(x, y + 0.7, z, 7.0 + r * 1.6, 8.0, 4.0, r * 1.1, 0.17, 1.4, 3.0, 0.0, 0.0, r * 0.5)
+            w.mark(x, z, r, 4.0, M_SCORCH, 2.2)
+        }
+        5 => {
+            w.spray(x, y + 0.8, z, 1.0, 6.0, 5.0, 0.0, r * 1.15, 0.22, 0.0, 0.0, 0.0, 0.0)
+            w.spray(x, y + 0.5, z, 10.0 + r * 2.4, 1.0, 5.0, r * 3.0, 0.12, 0.42, 3.4, 0.0, 0.0, 0.3)
+            w.spray(x, y + 0.6, z, 6.0 + r * 1.2, 9.0, 5.0, r * 0.8, 0.12, 1.3, 1.6, 0.0, 0.0, r * 0.6)
+            w.mark(x, z, r, 5.0, M_SHOCK, 0.34)
+            w.mark(x, z, r * 0.85, 5.0, M_SCORCH, 1.5)
+        }
+        6 => {
+            w.spray(x, y + 0.5, z, 10.0 + r * 2.6, 1.0, 6.0, r * 3.4, 0.11, 0.4, 3.4, 0.0, 0.0, 0.2)
+            w.spray(x, y + 0.5, z, 4.0 + r, 4.0, 20.0, r * 1.5, 0.1, 0.9, 5.0, 0.0, 0.0, 0.3)
+            w.spray(x, y + 0.6, z, 3.0 + r * 0.5, 2.0, 13.0, r * 0.7, r * 0.3, 0.7, 1.0, 0.0, 0.0, r * 0.3)
+            w.mark(x, z, r, 6.0, M_SHOCK, 0.28)
+        }
+        _ => {
+            w.spray(x, y + 0.5, z, 8.0 + r * 2.0, 3.0, tint, r * 1.4, 0.14, 1.0, 3.0, 0.0, 0.0, r * 0.4)
+            w.mark(x, z, r, tint, M_SHOCK, 0.36)
+        }
+    }
+    w.light(x, z, r * 2.3 + 1.5, 1.5, tint)
+    if r > 3.0 { w.thump(x, z, 0.012 * r * k * w.calm) }
+}
+
+/// Thrown off by the travelling edge of a wave, `r` metres out.
+pub fn World.froth(mut w: World, x: f32, z: f32, r: f32, school: u8) {
+    let y = w.ground(x, z)
+    let n = std.f32.min(26.0, 3.0 + r * 1.7)
+    match school {
+        0 => { w.whirl(x, y + 0.2, z, n, 5.0, 0.0, 0.6, 0.55, 0.36, 2.0, -r, 0.0, 4.0); w.whirl(x, y + 0.4, z, n * 0.4, 3.0, 0.0, 1.0, 0.1, 0.9, 2.6, -r, 0.0, 3.0) }
+        1 => { w.whirl(x, y + 0.2, z, n * 0.8, 9.0, 1.0, 0.7, 0.12, 0.8, 1.4, -r, 0.0, 3.0); w.whirl(x, y, z, n * 0.35, 12.0, 1.0, 0.0, 0.6, 0.45, 0.0, -r, 0.0, 0.4); w.whirl(x, y + 0.3, z, n * 0.2, 2.0, 23.0, 0.5, 0.7, 0.5, 0.4, -r, 0.0, 3.0) }
+        2 => { w.whirl(x, y + 0.5, z, n, 1.0, 2.0, 3.0, 0.1, 0.22, 1.6, -r, 7.0, 5.0) }
+        3 => { w.whirl(x, y + 0.4, z, n * 0.7, 2.0, 3.0, 0.5, 0.6, 0.5, 0.7, -r, 2.0, 2.0) }
+        4 => { w.whirl(x, y - 0.1, z, n * 0.6, 12.0, 16.0, 0.2, 0.75, 0.5, 0.0, -r, 0.0, 0.6); w.whirl(x, y + 0.3, z, n * 0.6, 8.0, 4.0, 1.4, 0.15, 0.9, 2.6, -r, 0.0, 3.0) }
+        5 => { w.whirl(x, y + 0.4, z, n, 9.0, 5.0, 0.8, 0.13, 0.7, 1.8, -r, 0.0, 2.0) }
+        _ => { w.whirl(x, y + 0.3, z, n * 0.6, 1.0, 6.0, 1.5, 0.1, 0.25, 1.4, -r, 0.0, 6.0); w.whirl(x, y + 0.1, z, n * 0.35, 2.0, 13.0, 0.5, 0.5, 0.45, 0.4, -r, 0.0, 4.0) }
+    }
+}
+
+/// What a flying thing sheds.
+pub fn World.wake(mut w: World, x: f32, y: f32, z: f32, r: f32, school: u8, vx: f32, vz: f32) {
+    let bx = -vx * 0.1
+    let bz = -vz * 0.1
+    match school {
+        0 => { w.spray(x, y, z, 1.0, 5.0, 0.0, 0.4, 0.22 + r * 0.24, 0.32, 0.9, bx, bz, r * 0.3); w.spray(x, y, z, 1.0, 3.0, 0.0, 0.5, 0.08, 0.7, 0.8, bx, bz, r * 0.4) }
+        1 => { w.spray(x, y, z, 1.0, 9.0, 1.0, 0.5, 0.09 + r * 0.02, 0.6, 0.2, bx, bz, r * 0.4) }
+        2 => { w.spray(x, y, z, 1.0, 1.0, 2.0, 3.0, 0.08, 0.18, 0.4, 0.0, 0.0, r * 0.3) }
+        3 => { w.spray(x, y, z, 1.0, 2.0, 3.0, 0.3, 0.2 + r * 0.2, 0.4, 0.3, bx, bz, r * 0.25) }
+        4 => { w.spray(x, y, z, 1.0, 14.0, 4.0, 0.3, 0.08, 0.5, 0.2, bx, bz, 0.1) }
+        5 => { w.spray(x, y, z, 1.0, 9.0, 5.0, 0.4, 0.09 + r * 0.02, 0.6, 0.3, bx, bz, r * 0.4) }
+        6 => { w.spray(x, y - r * 0.5, z, 1.0, 1.0, 6.0, 1.8, 0.07, 0.25, 1.4, bx, bz, 0.1) }
+        _ => { w.spray(x, y, z, 1.0, 3.0, 7.0, 0.4, 0.1, 0.6, 0.5, bx, bz, r * 0.3) }
+    }
+}
+
+/// A level gained: light comes up through the hero, everything near is thrown back, and only then the question.
+pub fn World.ascend(mut w: World) {
+    let x = w.p.x
+    let y = w.p.y
+    let z = w.p.z
+    w.glory = 0.55
+    w.p.guard = std.f32.max(w.p.guard, 1.2)
+    w.push_back(x, z, 8.5, 13.0)
+    w.mark(x, z, 3.4, TINT_GOLD, M_SIGIL, 1.2)
+    w.mark(x, z, 11.0, TINT_GOLD, M_SHOCK, 0.6)
+    w.spray(x, y, z, 1.0, 11.0, TINT_GOLD, 0.0, 1.5, 0.9, 0.0, 0.0, 0.0, 0.0)
+    w.whirl(x, y + 0.2, z, 46.0, 9.0, TINT_GOLD, 0.6, 0.15, 1.1, 6.0, -1.7, 5.0, 0.4)
+    w.spray(x, y + 1.0, z, 26.0, 1.0, TINT_GOLD, 13.0, 0.14, 0.45, 1.5, 0.0, 0.0, 0.3)
+    w.spray(x, y + 0.2, z, 12.0, 2.0, 13.0, 5.0, 0.9, 0.7, 0.4, 0.0, 0.0, -1.2)
+    w.punch = std.f32.max(w.punch, 1.0)
+    w.shake = std.f32.min(1.0, w.shake + 0.22)
+}
+
+/// A colossus climbing out of the earth. `u` runs 0 to 1.
+pub fn World.emerge(mut w: World, x: f32, z: f32, r: f32, tint: f32, u: f32) {
+    let y = w.ground(x, z)
+    w.spray(x, y + 0.3, z, 11.0, 4.0, 22.0, 5.0, 0.42, 1.5, 11.0, 0.0, 0.0, -r * 0.9)
+    w.spray(x, y + 0.5, z, 5.0, 2.0, 13.0, 3.0, 2.6, 1.5, 2.4, 0.0, 0.0, -r)
+    w.spray(x, y + 0.3, z, 4.0, 3.0, tint, 2.0, 0.24, 1.6, 6.0, 0.0, 0.0, -r * 0.8)
+    w.light(x, z, r * 2.6, 0.6 + u, tint)
+    w.thump(x, z, 0.05 + 0.05 * u)
+}
+
+/// It is out, and wants you to know.
+pub fn World.roar(mut w: World, q: Boss, tint: f32) {
+    let y = w.ground(q.x, q.z)
+    w.mark(q.x, q.z, q.r + 34.0, TINT_FOE, M_SHOCK, 0.9)
+    w.mark(q.x, q.z, q.r + 20.0, TINT_WHITE, M_SHOCK, 0.6)
+    w.mark(q.x, q.z, q.r * 1.7, 0.0, M_CRACK, 7.0)
+    w.whirl(q.x, y + 0.5, q.z, 40.0, 2.0, 13.0, 2.0, 3.2, 1.6, 1.4, -q.r, 0.0, 15.0)
+    w.whirl(q.x, y + 0.6, q.z, 40.0, 4.0, 22.0, 4.0, 0.4, 1.5, 9.0, -q.r, 0.0, 10.0)
+    w.spray(q.x, y + CREATURE[q.kind.to_u64()].tall * 0.7, q.z, 40.0, 3.0, tint, 9.0, 0.32, 1.8, 2.0, 0.0, 0.0, q.r * 0.5)
+    w.light(q.x, q.z, 40.0, 2.2, tint)
+    w.push_back(q.x, q.z, q.r + 16.0, 16.0)
+    w.thump(q.x, q.z, 1.6)
+    w.shake = 1.0
+    w.jolt = std.f32.max(w.jolt, 0.07)
+}
+
+/// How crowded the picture is with the hero's own magic; everything of theirs is turned down to match.
+pub fn World.settle_glare(mut w: World) {
+    let area: f32 = 0.0
+    for q in w.zones { if q.kind != A_DOOM { area += std.f32.min(q.r * q.r, 260.0) } }
+    let spent = 1.0 - std.f32.max(0.0, w.fx_budget.to_f32() / FX_STEP.to_f32())
+    let want = spent * 0.55 + std.f32.min(0.8, area * 0.0008) + std.f32.min(0.35, w.shots.n.to_f32() * 0.0009) + std.f32.min(0.3, w.arcs.len().to_f32() * 0.0004)
+    w.load = mix(w.load, std.f32.min(1.4, want), std.f32.min(1.0, w.dt * 2.2))
+    w.calm = 1.0 / (1.0 + w.load * 1.25)
+}

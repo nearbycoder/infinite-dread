@@ -1,4 +1,5 @@
 // Every pass of a frame. The simulation hands over sorted instance bins; nothing here loops over foes.
+import { fill } from './fx.js'
 import { mul, perspective, ortho, look, invert, planes, norm, clamp } from './math.js'
 export const TINTS = [[1.0, 0.20, 0.025], [0.30, 0.72, 1.0], [0.55, 0.62, 1.0], [0.56, 0.18, 1.0], [0.38, 0.95, 0.16], [1.0, 0.82, 0.42], [1.0, 0.60, 0.22], [0.22, 0.95, 0.80], [1.0, 0.07, 0.05], [1.0, 0.68, 0.14], [1.0, 0.96, 0.90], [0.35, 1.0, 0.45], [0.30, 0.95, 0.62], [0.42, 0.38, 0.35]]
 const HDR = 'rgba16float', U = GPUBufferUsage, T = GPUTextureUsage, PARTS = 49152, SPLAT = 72, FAR = 2600, BINS = 294, PROPS = 59 * 3, FRAME = 192, DEPTH = 'depth16unorm', FADES = 1500, SWITCH = [9, 26]
@@ -30,7 +31,7 @@ export class Renderer {
     this.tib = up(new Uint16Array(ti), U.INDEX)
     // Blades of seven, five and three corners, sharing them between triangles so each is only worked out once.
     { const most = Math.max(...Object.values(QUALITY).map((q) => q.blades)), g = []; this.bladeAt = {}; for (const [n, tri] of [[7, [0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6]], [5, [0, 1, 2, 2, 1, 3, 2, 3, 4]], [3, [0, 1, 2]]]) { this.bladeAt[n] = [g.length, tri.length]; for (let b = 0; b < most; b++) for (const c of tri) g.push(b * n + c) } this.gib = up(new Uint16Array(g), U.INDEX) }
-    this.wind = Math.floor((meshes.names ?? []).findIndex((n) => n.startsWith('funnel')) / 3)
+    this.airy = ['funnel', 'crescent'].map((k) => Math.floor((meshes.names ?? []).findIndex((n) => n.startsWith(k)) / 3)).filter((m) => m >= 0).concat([34, 35, 36, 37, 38, 39, 40, 41])
     const vbuf = (n) => d.createBuffer({ size: n, usage: U.VERTEX | U.COPY_DST })
     this.inst = vbuf(60000 * 48); this.ghostB = vbuf(400 * 48); this.fadeB = vbuf(FADES * 48); this.lawnB = vbuf(4096 * 16); this.tiles = vbuf(16 * 2048); this.dec = vbuf(480 * 32); this.arcB = vbuf(4000 * 48); this.lightB = vbuf(2000 * 24); this.part = vbuf(PARTS * 48); this.digB = vbuf(4096 * 32)
     this.partCpu = new Float32Array(PARTS * 12).fill(-1e9); d.queue.writeBuffer(this.part, 0, this.partCpu); this.partAt = 0; this.partLast = 0; this.dirty = []
@@ -194,13 +195,18 @@ export class Renderer {
         const off = Math.hypot(dx - r[0] * u, dz - r[2] * u); if (off > w + slack) continue
         const y = eye[1] + r[1] * u, top = I[o + 1] + t.tall * s; if (y - 0.4 > top || Math.hypot(dx, dz) > L + w) continue; I[o + 8] = Math.round(I[o + 8]) + 0.49 * clamp(I[o + 6], 0, 1)
         const way = clamp((w + slack - off) / slack, 0, 1) * clamp((top + 0.4 - y) / 0.8, 0, 1); if (way < 0.02) continue
-        G.set(I.subarray(o, o + 12), at * 12); G[at * 12 + 6] = way * way * (3 - 2 * way); I[o + 4] = 0; at++
+        const z = I[o + 6], see = way * way * (3 - 2 * way); G.set(I.subarray(o, o + 12), at * 12); G[at * 12 + 6] = z < 0 ? -2 * Math.max(1, Math.round(-z * 64)) - see : see; I[o + 4] = 0; at++
       }
       if (at > start) runs.push([b, start, at - start, true]) // true: a solid thing, with a shadow and a reflection
     }
     for (let b = PROPS; b < BINS; b++) if (b % 3 < 2) scan(b, 1.6); for (let b = 26 * 3; b < 34 * 3; b++) scan(b, 1.6); for (let b = 0; b < 26 * 3; b += 3) scan(b, 0.5)
-    // Tornadoes are mostly holes, so they are always drawn see-through.
-    if (this.wind >= 0) for (let b = this.wind * 3; b < this.wind * 3 + 3; b++) { const first = bins[b * 2], n = Math.min(bins[b * 2 + 1], 400 - at); if (n < 1) continue; for (let k = 0; k < n; k++) { const o = (first + k) * 12; G.set(I.subarray(o, o + 12), (at + k) * 12); I[o + 4] = 0 } runs.push([b, at, n]); at += n }
+    // Tornadoes and thrown crescents are mostly holes, so they are always drawn see-through.
+    // So are the echoes a dash leaves: hero rows with a negative flash.
+    for (const m of this.airy) for (let b = m * 3; b < m * 3 + 3; b++) {
+      const first = bins[b * 2], n = bins[b * 2 + 1], start = at, hero = m < 42
+      for (let k = 0; k < n && at < 400; k++) { const o = (first + k) * 12; if (hero && I[o + 6] >= 0) continue; G.set(I.subarray(o, o + 12), at * 12); I[o + 4] = 0; at++ }
+      if (at > start) runs.push([b, start, at - start])
+    }
     return { data: G, n: at, runs }
   }
   /** Whatever is about to change its level of detail leaves the solid lists and is drawn as both models at once, sharing each
@@ -225,18 +231,7 @@ export class Renderer {
   }
   /** Turn burst records from the simulation into particles. */
   spawn(b, clock, share = this.q.share) {
-    const P = this.partCpu, start = this.partAt; let n = 0
-    for (let i = 0; i < b.length; i += 12) {
-      const c = Math.min(400, Math.max(1, Math.round(b[i + 3] * share))), kind = b[i + 4], sp = b[i + 6], up = b[i + 9]
-      for (let k = 0; k < c; k++) {
-        const o = this.partAt * 12, a = Math.random() * 6.283, y = Math.random() * 1.6 - 0.6, r = Math.sqrt(Math.max(0, 1 - y * y)), v = sp * (0.25 + 0.75 * Math.random())
-        P[o] = b[i] + Math.cos(a) * r * 0.2; P[o + 1] = b[i + 1]; P[o + 2] = b[i + 2] + Math.sin(a) * r * 0.2; P[o + 3] = clock
-        P[o + 4] = Math.cos(a) * r * v; P[o + 5] = y * v * 0.7 + up * (0.5 + Math.random()); P[o + 6] = Math.sin(a) * r * v; P[o + 7] = b[i + 8] * (0.6 + 0.8 * Math.random())
-        P[o + 8] = b[i + 7] * (0.6 + 0.8 * Math.random()); P[o + 9] = kind; P[o + 10] = b[i + 5]; P[o + 11] = Math.random()
-        if (++this.partAt === PARTS) this.partAt = 0; n++
-      }
-    }
-    if (!n) return
+    const P = this.partCpu, start = this.partAt, n = fill(P, start, PARTS, b, clock, share); if (!n) return; this.partAt = (start + n) % PARTS
     const q = this.dev.queue
     if (n >= PARTS) q.writeBuffer(this.part, 0, P); else if (start + n <= PARTS) q.writeBuffer(this.part, start * 48, P, start * 12, n * 12); else { q.writeBuffer(this.part, start * 48, P, start * 12, (PARTS - start) * 12); q.writeBuffer(this.part, 0, P, 0, this.partAt * 12) }
   }
@@ -268,7 +263,7 @@ export class Renderer {
     F.set([...cam.x, asp], 80); F.set([...cam.y, env.hurt], 84); F.set([SPLAT, env.exposure, this.q.grass ? 1 : 0, env.wind], 88); F.set([this.w, this.h, 1 / this.w, 1 / this.h], 92); F.set([...env.sea, this.q.grass || 1], 96)
     this.gust = (this.gust ?? 0) + dt * (0.7 + env.wind * 0.8); F.set([S, 2 * S / m, W, 338.2], 176); F.set([0.83, 0.56, this.gust, clock * 5.5], 180); F.set([env.cover ?? 0.5, env.shade ?? 0.4, env.aurora ?? 0, env.nebula ?? 0], 184); F.set([this.q.blades, 9, this.q.grass, this.q.clouds], 188)
     const mirror = this.q.mirror && view.eye[1] > 0.3 && this.waterSeen(sim, pl, player, clock)
-    F.set([this.q.detail, this.q.taps, mirror ? 1 : 0, 0], 156); q.writeBuffer(this.ub, 0, F)
+    F[103] = (sim.calm ?? 1) * (1 - .3 * env.night); F.set([this.q.detail, this.q.taps, mirror ? 1 : 0, 0], 156); q.writeBuffer(this.ub, 0, F)
     if (mirror) { // the same world through a lens under the water
       const M = this.F2; M.set(F); for (let c = 0; c < 4; c++) M[4 + c] = -F[4 + c]; for (let c = 0; c < 4; c++) M[16 + c * 4 + 1] = -F[16 + c * 4 + 1]; M[49] = -F[49]; M[159] = 1; q.writeBuffer(this.vub, 0, M)
     }
@@ -320,7 +315,7 @@ export class Renderer {
       const p = e.beginRenderPass({ colorAttachments: [{ view: this.full.createView(), loadOp: 'load', storeOp: 'store' }], depthStencilAttachment: { view: this.dep1.createView(), depthReadOnly: true }, ...ts(12, 13) })
       p.setBindGroup(0, this.b0); p.setBindGroup(1, this.b1); p.setBindGroup(2, this.gDeep)
       p.setPipeline(this.P.water); p.draw(6)
-      if (dec.length) { p.setPipeline(this.P.decal); p.setVertexBuffer(0, this.dec); p.draw(28 * 28 * 6, dec.length / 8) }
+      if (dec.length) { p.setPipeline(this.P.decal); p.setVertexBuffer(0, this.dec); p.draw(36, dec.length / 8) }
       p.setPipeline(this.P.part); p.setVertexBuffer(0, this.part); p.draw(6, PARTS)
       if (an) { p.setPipeline(this.P.arc); p.setVertexBuffer(0, this.arcB); p.draw(84, an) }
       p.end()

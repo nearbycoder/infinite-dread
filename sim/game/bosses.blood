@@ -8,6 +8,8 @@ const CALL: u8 = 3
 const CHARGE: u8 = 4
 const RAIN: u8 = 5
 const PULL: u8 = 6
+/// How long a colossus takes to climb out of the ground.
+pub const RISING: f32 = 2.4
 
 /// Four moves each, cycled in order; the second half of the health bar plays them faster.
 const SCRIPT: [[u8; 4]; 8] = [
@@ -18,8 +20,8 @@ pub fn World.summon_boss(mut w: World, kind: u8, x: f32, z: f32, awake: bool) {
     if w.bosses.len() >= BOSS_MAX { return }
     let c = CREATURE[kind.to_u64()]
     let hp = c.hp * std.f32.pow(w.menace(), 1.12) * (1.0 + 0.45 * w.slain.to_f32())
-    w.bosses.push(Boss { kind: kind, x: x, y: w.ground(x, z), z: z, yaw: 0.0, hp: hp, max: hp, r: c.r, t: 0.0, cd: 3.5, move_id: 0u8, move_t: 0.0, ang: 0.0, flash: 0.0, tick: 0.0, burn: 0.0, awake: awake, dead: 0.0 })
-    if awake { w.note(3.0, kind.to_f32(), 0.0); w.sound(14); w.shake = 1.0 }
+    w.bosses.push(Boss { kind: kind, x: x, y: w.ground(x, z), z: z, yaw: 0.0, hp: hp, max: hp, r: c.r, t: 0.0, cd: 3.5, move_id: 0u8, move_t: 0.0, ang: 0.0, flash: 0.0, tick: 0.0, burn: 0.0, awake: awake, dead: 0.0, rise: if awake { RISING } else { 0.0 } })
+    if awake { w.note(3.0, kind.to_f32(), 0.0); w.sound(14); w.punch = std.f32.max(w.punch, 0.8) }
 }
 
 pub fn World.doom(mut w: World, x: f32, z: f32, r: f32, fuse: f32, dmg: f32, tint: f32) {
@@ -36,7 +38,7 @@ pub fn World.drive_bosses(mut w: World) {
     while i < w.bosses.len() {
         let q = w.bosses[i]
         let dt = w.dt
-        q.flash *= 0.85
+        q.flash *= std.f32.max(0.0, 1.0 - 10.0 * dt)
         q.t += dt
         let c = CREATURE[q.kind.to_u64()]
         if q.dead > 0.0 {
@@ -50,13 +52,32 @@ pub fn World.drive_bosses(mut w: World) {
                 let m = w.span(0.0, q.r)
                 let bx = q.x + std.f32.cos(a) * m
                 let bz = q.z + std.f32.sin(a) * m
-                w.burst(bx, w.ground(bx, bz) + w.span(1.0, c.tall * 0.6), bz, 40.0, 1.0, boss_tint(q.kind), 16.0, 0.5, 1.1, 6.0)
-                w.burst(bx, w.ground(bx, bz) + 2.0, bz, 8.0, 2.0, 13.0, 6.0, 4.0, 2.2, 3.0)
-                w.light(bx, bz, 26.0, 3.0, boss_tint(q.kind))
-                w.shake = std.f32.min(1.0, w.shake + 0.2)
+                let by = w.ground(bx, bz)
+                let up = w.span(1.0, c.tall * 0.6)
+                let matter = MATTER[q.kind.to_u64()]
+                w.spray(bx, by + up, bz, 14.0, 4.0, if matter < 13.5 { 17.0 } else { matter }, 6.0, 0.55, 1.8, 5.0, 0.0, 0.0, 1.5)
+                w.spray(bx, by + up, bz, 14.0, 3.0, boss_tint(q.kind), 7.0, 0.3, 1.6, 5.0, 0.0, 0.0, 2.0)
+                w.spray(bx, by + up, bz, 1.0, 6.0, TINT_WHITE, 0.0, 7.0, 0.16, 0.0, 0.0, 0.0, 0.0)
+                w.spray(bx, by + 1.0, bz, 4.0, 2.0, 13.0, 4.0, 3.2, 1.8, 3.0, 0.0, 0.0, 2.0)
+                w.light(bx, bz, 24.0, 1.8, boss_tint(q.kind))
+                w.thump(q.x, q.z, 0.24)
                 w.sound(13)
             }
-            if q.dead > 3.4 { evict(mut w.bosses, i); continue }
+            if q.dead > 3.2 {
+                // The last of it goes at once.
+                let y = w.ground(q.x, q.z)
+                w.mark(q.x, q.z, q.r + 40.0, TINT_GOLD, M_SHOCK, 1.0)
+                w.mark(q.x, q.z, q.r * 1.8, 0.0, M_CRACK, 9.0)
+                w.whirl(q.x, y + 0.6, q.z, 44.0, 2.0, 13.0, 2.0, 3.4, 1.8, 1.6, -q.r, 0.0, 16.0)
+                w.spray(q.x, y + 2.0, q.z, 90.0, 9.0, TINT_GOLD, 9.0, 0.26, 2.2, 9.0, 0.0, 0.0, q.r * 0.6)
+                w.spray(q.x, y + 5.0, q.z, 1.0, 6.0, TINT_GOLD, 0.0, 26.0, 0.35, 0.0, 0.0, 0.0, 0.0)
+                w.light(q.x, q.z, 44.0, 2.4, TINT_GOLD)
+                w.thump(q.x, q.z, 1.8)
+                w.shake = 1.0
+                w.sound(16)
+                evict(mut w.bosses, i)
+                continue
+            }
             w.bosses[i] = q
             i += 1
             continue
@@ -66,7 +87,7 @@ pub fn World.drive_bosses(mut w: World) {
         let d = hyp(dx, dz) + 0.01
         if !q.awake {
             q.y = w.ground(q.x, q.z)
-            if d < 62.0 { q.awake = true; w.note(3.0, q.kind.to_f32(), 0.0); w.sound(14); w.shake = 1.0 }
+            if d < 62.0 { q.awake = true; w.note(3.0, q.kind.to_f32(), 0.0); w.sound(14); w.roar(q, boss_tint(q.kind)) }
             if d > 235.0 { evict(mut w.bosses, i); continue }
             w.bosses[i] = q
             i += 1
@@ -81,6 +102,20 @@ pub fn World.drive_bosses(mut w: World) {
             i += 1
             continue
         }
+        if q.rise > 0.0 {
+            // Up out of the ground, in no hurry, looking at you.
+            let was = q.rise
+            q.rise = std.f32.max(0.0, q.rise - dt)
+            let u = 1.0 - q.rise / RISING
+            q.y = w.ground(q.x, q.z) - c.tall * 0.96 * (1.0 - u) * (1.0 - u * 0.5)
+            q.yaw = turn_to(q.yaw, std.f32.atan2(dx, dz), std.f32.min(1.0, dt * 4.0))
+            if w.tick % 2 == 0 { w.emerge(q.x, q.z, q.r, boss_tint(q.kind), u) }
+            if was == RISING { w.mark(q.x, q.z, q.r * 1.7, 0.0, M_CRACK, RISING + 0.5) }
+            if q.rise <= 0.0 { w.roar(q, boss_tint(q.kind)); w.sound(15) }
+            w.bosses[i] = Boss { hp: std.f32.min(q.hp, w.bosses[i].hp), ..q }
+            i += 1
+            continue
+        }
         let rage = q.hp < q.max * 0.5
         let sting = (0.55 + 0.17 * (w.time / 60.0)) * c.dmg
         let tint = boss_tint(q.kind)
@@ -91,14 +126,14 @@ pub fn World.drive_bosses(mut w: World) {
             match q.move_id {
                 SPIRAL => {
                     v *= 0.2
-                    if q.tick <= 0.0 { q.tick = 0.09; q.ang += 0.31; for k in 0..(if rage { 5u64 } else { 3u64 }) { let a = q.ang + 6.2832 * k.to_f32() / (if rage { 5.0 } else { 3.0 }); w.dart(q.x + std.f32.cos(a) * q.r * 0.6, q.y + 2.0, q.z + std.f32.sin(a) * q.r * 0.6, std.f32.cos(a) * 11.0, std.f32.sin(a) * 11.0, sting * 0.6, 0.5, tint) } }
+                    if q.tick <= 0.0 { q.tick = 0.09; q.ang += 0.31; for k in 0..(if rage { 5u64 } else { 3u64 }) { let a = q.ang + 6.2832 * k.to_f32() / (if rage { 5.0 } else { 3.0 }); w.dart(q.x + std.f32.cos(a) * q.r * 0.6, q.y + 2.0, q.z + std.f32.sin(a) * q.r * 0.6, std.f32.cos(a) * 11.0, std.f32.sin(a) * 11.0, sting * 0.6, 0.5, TINT_FOE) } }
                 }
                 CHARGE => {
                     if q.move_t > 1.0 { v = 0.0; q.ang = std.f32.atan2(dz, dx) } else {
                         v = 0.0
                         q.x += std.f32.cos(q.ang) * 46.0 * dt
                         q.z += std.f32.sin(q.ang) * 46.0 * dt
-                        if q.tick <= 0.0 { q.tick = 0.06; w.burst(q.x, q.y + 1.0, q.z, 14.0, 2.0, 13.0, 8.0, 3.0, 1.2, 2.0); w.shake = std.f32.min(1.0, w.shake + 0.08) }
+                        if q.tick <= 0.0 { q.tick = 0.06; w.spray(q.x, q.y + 1.0, q.z, 10.0, 2.0, 13.0, 6.0, 2.6, 1.2, 2.0, 0.0, 0.0, q.r * 0.6); w.spray(q.x, q.y + 0.5, q.z, 10.0, 4.0, 22.0, 6.0, 0.34, 1.2, 8.0, 0.0, 0.0, q.r * 0.7); w.thump(q.x, q.z, 0.14) }
                     }
                 }
                 RAIN => {
@@ -131,14 +166,15 @@ pub fn World.drive_bosses(mut w: World) {
                     }
                     RINGS => {
                         let n: u64 = if rage { 46 } else { 30 }
-                        for k in 0..n { let a = 6.2832 * k.to_f32() / n.to_f32(); w.dart(q.x + std.f32.cos(a) * q.r * 0.7, q.y + 2.0, q.z + std.f32.sin(a) * q.r * 0.7, std.f32.cos(a) * 9.0, std.f32.sin(a) * 9.0, sting * 0.7, 0.6, tint) }
+                        for k in 0..n { let a = 6.2832 * k.to_f32() / n.to_f32(); w.dart(q.x + std.f32.cos(a) * q.r * 0.7, q.y + 2.0, q.z + std.f32.sin(a) * q.r * 0.7, std.f32.cos(a) * 9.0, std.f32.sin(a) * 9.0, sting * 0.7, 0.6, TINT_FOE) }
                         q.cd = 1.4
                     }
                     SPIRAL => { q.move_t = 3.4 }
                     CALL => {
                         let foes = REGION[w.zone_id].foes
                         for k in 0..std.num.min(40 + (w.time * 0.35).to_u64(), 420u64) { let a = w.span(0.0, 6.28); let m = q.r + w.span(1.0, 16.0); let _ = w.spawn(foes[k % 3], 0u8, q.x + std.f32.cos(a) * m, q.z + std.f32.sin(a) * m, true) }
-                        w.burst(q.x, q.y + 1.0, q.z, 120.0, 3.0, tint, 16.0, 0.4, 1.6, 5.0)
+                        w.spray(q.x, q.y + c.tall * 0.4, q.z, 70.0, 3.0, tint, 14.0, 0.3, 1.6, 5.0, 0.0, 0.0, q.r * 0.6)
+                        w.mark(q.x, q.z, q.r + 18.0, TINT_FOE, M_SHOCK, 0.7)
                     }
                     CHARGE => { q.move_t = 1.9; for k in 0..6 { let m = 6.0 + k.to_f32() * 7.0; w.doom(q.x + dx / d * m, q.z + dz / d * m, q.r * 0.75, 0.95 + k.to_f32() * 0.1, sting * 1.2, tint) } }
                     RAIN => { q.move_t = if rage { 4.2 } else { 3.0 } }
@@ -153,7 +189,17 @@ pub fn World.drive_bosses(mut w: World) {
         if d < q.r + 0.6 && w.p.alive { w.wound(sting) }
         // Being kited forever is not a fight.
         if d > 170.0 { q.x = w.p.x - dx / d * 95.0; q.z = w.p.z - dz / d * 95.0 }
-        w.light(q.x, q.z, q.r * 2.4, 0.7, tint)
+        w.light(q.x, q.z, q.r * 2.2, 0.6, tint)
+        // Each footfall is an event.
+        if q.move_t <= 0.0 && d > q.r + 2.0 && ((q.t - dt) * c.gait / 3.14159).to_u64() != (q.t * c.gait / 3.14159).to_u64() && d < 90.0 {
+            let side: f32 = if (q.t * c.gait / 3.14159).to_u64() % 2 == 0 { 0.45 } else { -0.45 }
+            let fx = q.x + std.f32.cos(q.yaw) * q.r * side
+            let fz = q.z - std.f32.sin(q.yaw) * q.r * side
+            w.spray(fx, w.ground(fx, fz) + 0.3, fz, 9.0, 2.0, 13.0, 4.0, 1.8, 1.0, 1.0, 0.0, 0.0, -q.r * 0.25)
+            w.spray(fx, w.ground(fx, fz) + 0.3, fz, 6.0, 4.0, 22.0, 4.0, 0.26, 1.0, 6.0, 0.0, 0.0, q.r * 0.25)
+            w.mark(fx, fz, q.r * 0.6, 13.0, M_SHOCK, 0.4)
+            w.thump(q.x, q.z, 0.12)
+        }
         let live = w.bosses[i]
         w.bosses[i] = Boss { hp: std.f32.min(q.hp, live.hp), ..q }
         i += 1
@@ -164,10 +210,18 @@ priv fn World.boss_falls(mut w: World, q: Boss) {
     w.slain += 1u32
     w.sound(16)
     w.note(4.0, q.kind.to_f32(), 0.0)
+    let y = w.ground(q.x, q.z)
+    let tall = CREATURE[q.kind.to_u64()].tall
+    w.jolt = 0.14
+    w.punch = std.f32.max(w.punch, 1.0)
+    w.shake = 1.0
+    w.thump(q.x, q.z, 1.2)
+    w.mark(q.x, q.z, q.r + 26.0, TINT_WHITE, M_SHOCK, 0.7)
+    w.spray(q.x, y + tall * 0.55, q.z, 1.0, 6.0, TINT_WHITE, 0.0, 24.0, 0.3, 0.0, 0.0, 0.0, 0.0)
     w.embers += 25.0 + 15.0 * w.slain.to_f32()
     let twice: u64 = if w.boons[BO_COLOSSUS] { 2 } else { 1 }
     for k in 0..3 * twice { let a = k.to_f32() * 2.1; w.drop(q.x + std.f32.cos(a) * 4.0, q.z + std.f32.sin(a) * 4.0, G_CHEST, 2.0) }
-    for _ in 0..70 * twice { let a = w.span(0.0, 6.28); let m = w.span(1.0, 13.0); w.drop(q.x + std.f32.cos(a) * m, q.z + std.f32.sin(a) * m, G_XP, w.need * 0.05); if w.rnd() < 0.4 { w.drop(q.x + std.f32.cos(a) * m, q.z + std.f32.sin(a) * m, G_GOLD, 6.0 + w.time * 0.03) } }
+    for _ in 0..70 * twice { let a = w.span(0.0, 6.28); let m = w.span(1.0, 13.0); w.toss(q.x, y + tall * 0.4, q.z, G_XP, w.need * 0.05, std.f32.cos(a) * m, w.span(8.0, 24.0), std.f32.sin(a) * m); if w.rnd() < 0.4 { w.toss(q.x, y + tall * 0.4, q.z, G_GOLD, 6.0 + w.time * 0.03, std.f32.cos(a) * m, w.span(6.0, 20.0), std.f32.sin(a) * m) } }
     // The death of a colossus breaks its army.
     for i in 0..w.foes.n {
         if w.foes.hp[i] > 0.0 && w.foes.rank[i] == 0u8 && hyp(w.foes.x[i] - q.x, w.foes.z[i] - q.z) < 60.0 { w.foes.burn[i] += CREATURE[w.foes.kind[i].to_u64()].hp * w.menace() * 2.0 }
