@@ -1029,7 +1029,8 @@ pub fn Kit.barnacle(mut k: Kit, p: bloodshot.V3, out: bloodshot.V3, r: f32, shel
 /// Egg, pearl, berry: a small closed bead stretched along `up`.
 pub fn Kit.bead(mut k: Kit, p: bloodshot.V3, up: bloodshot.V3, r: f32, long: f32, sides: u64 = 6) {
     let u = up.unit().mul(long)
-    if k.lod == 0u64 { k.loft([p.sub(u), p.sub(u.mul(0.62)), p.add(u.mul(0.05)), p.add(u.mul(0.70)), p.add(u)], [0.0, r * 0.78, r, r * 0.68, 0.0], sides, ahead()) } else { k.loft([p.sub(u), p, p.add(u)], [0.0, r, 0.0], std.num.min(sides, 4u64), ahead()) }
+    // Under six sides it is a stud or a spark, and five points round it would never be seen.
+    if k.lod == 0u64 && sides > 5 { k.loft([p.sub(u), p.sub(u.mul(0.62)), p.add(u.mul(0.05)), p.add(u.mul(0.70)), p.add(u)], [0.0, r * 0.78, r, r * 0.68, 0.0], sides, ahead()) } else { k.loft([p.sub(u), p, p.add(u)], [0.0, r, 0.0], if k.lod == 0u64 { sides } else { std.num.min(sides, 4u64) }, ahead()) }
 }
 
 /// At full detail a small head on a big body loses its face when the whole shell is simplified at once.
