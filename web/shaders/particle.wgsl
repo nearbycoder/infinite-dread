@@ -68,7 +68,9 @@ fn lit(c: vec3f, n: vec3f, p: vec3f) -> vec3f { return c * (F.sunCol.rgb * (0.12
       let n = fbm3(v.q * 1.5 + seed * 40.0 + u * 0.7); let a = smoothstep(1.0, 0.1, r + (n - 0.5) * 0.95) * (1.0 - u) * smoothstep(0.0, 0.06, u) * mix(0.72, 0.42, smoothstep(0.4, 1.6, v.k.z)) * clear / (1.0 + v.k.z * 0.10);
       let puff = normalize(F.right.xyz * v.q.x + F.up.xyz * v.q.y + (F.eye.xyz - v.p) / max(distance(F.eye.xyz, v.p), 0.01) * sqrt(max(1.0 - r * r, 0.05)) + (n - 0.5) * 0.6);
       // Dust is paler than its tint, shadow darker: it is smoke, not candy floss.
-      return vec4f(fogged(lit(v.c.rgb * select(select(1.0, 1.55, v.c.r > 0.3 && v.c.r < 0.5), 0.34, v.c.b > 0.95 && v.c.g < 0.3), puff, v.p), v.p) * a, a) * air;
+      // Spores are thin and olive, since you spend whole minutes standing in them.
+      let spores = v.c.g > 0.9 && v.c.b < 0.3; let shade = select(select(select(1.0, 1.55, v.c.r > 0.3 && v.c.g < 0.6), 0.34, v.c.b > 0.95 && v.c.g < 0.3), 0.30, spores); let veil = a * select(1.0, 0.55, spores);
+      return vec4f(fogged(lit(v.c.rgb * shade, puff, v.p), v.p) * veil, veil) * air;
     }
     case 4: { // a broken corner of something
       let e = max(abs(v.q.x + v.q.y * (seed - 0.5) * 0.7), abs(v.q.y - v.q.x * (fract(seed * 5.0) - 0.5) * 0.7)); let cut = v.q.x * cos(seed * 40.0) + v.q.y * sin(seed * 40.0); let a = step(e, 0.78) * step(cut, 0.62); if (a < 0.5) { discard; }

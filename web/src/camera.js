@@ -18,7 +18,7 @@ export class Camera {
     for (const [k, v] of [[0, kick[0]], [2, kick[1]]]) this.vel[k] += clamp(v, -2.2, 2.2) * 9 * steady; this.vel[1] -= Math.min(1.2, Math.hypot(...kick)) * 3 * steady
     const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n; for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { this.vel[k] += (-240 * this.off[k] - 22 * this.vel[k]) * h; this.off[k] += this.vel[k] * h }
     this.punch = Math.max(this.punch * Math.exp(-dt * 3.2), punch * steady)
-    this.dist = lerp(this.dist, this.want * (1 + crowd * 0.95), ease(3.5)); this.fov = lerp(this.fov, 0.92 + clamp((speed - 7) / 60, 0, 0.13) * steady, ease(speed > 12 ? 12 : 4))
+    this.dist = lerp(this.dist, this.want * (1 + crowd * 0.68), ease(3.5)); this.fov = lerp(this.fov, 0.92 + clamp((speed - 7) / 60, 0, 0.13) * steady, ease(speed > 12 ? 12 : 4))
     const dist = this.dist * (1 - 0.13 * Math.sin(Math.min(1, this.punch) * Math.PI / 2)), cp = Math.cos(this.pitch), head = [this.at[0] + this.lead[0], this.at[1] + 1.5, this.at[2] + this.lead[1]]
     // A glance towards something rising, never a cut: the hero stays in the picture.
     this.eyeing = lerp(this.eyeing, focus ? focus.k * steady : 0, ease(2.2)); if (focus) this.seen = [focus.x, focus.z]; if (this.eyeing > 0.002 && this.seen) for (const [i, k] of [[0, 0], [1, 2]]) head[k] += clamp((this.seen[i] - this.at[k]) * 0.2, -9, 9) * this.eyeing

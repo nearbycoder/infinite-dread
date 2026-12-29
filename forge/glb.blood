@@ -1,7 +1,7 @@
 /// Pack writer: one GLB per asset family, one glTF mesh per level of detail, named `asset/lod`.
 /// Attributes are interleaved in exactly the 20-byte layout the renderer binds, so the browser
 /// uploads the BIN chunk without touching a vertex.
-///   0  POSITION  unorm16x3  place inside the mesh's own box      6 _MARK  u16  limb * 16 + material
+///   0  POSITION  unorm16x3  place inside the mesh's own box      6 _MARK  u16  limb * 32 + material
 ///   8  _OCT      snorm16x2  normal, folded onto an octahedron   12 COLOR_0 unorm8x4  square roots of colour and glow
 ///   16 _PIVOT    10:10:10   what the limb turns about, in the same box
 /// The box travels in each mesh's `extras.box` (corner, size) and as its node's transform. Indices are 16 bits.
@@ -68,7 +68,7 @@ pub fn Pack.add(mut p: Pack, name: str, k: Kit) {
         p.vtx.push_u16_le(within(q.x, lo.x, size.x, 65535.0).to_u16())
         p.vtx.push_u16_le(within(q.y, lo.y, size.y, 65535.0).to_u16())
         p.vtx.push_u16_le(within(q.z, lo.z, size.z, 65535.0).to_u16())
-        p.vtx.push_u16_le((k.rig[i * 4].to_u32() * 16u32 + k.mats[i]).to_u16())
+        p.vtx.push_u16_le((k.rig[i * 4].to_u32() * 32u32 + k.mats[i]).to_u16())
         let e = fold(k.m.normals[i])
         p.vtx.push_u16_le(snorm16(e.0))
         p.vtx.push_u16_le(snorm16(e.1))

@@ -40,20 +40,21 @@ fn spokes(q: vec2f, r: f32, th: f32, n: f32, seed: f32, thin: f32) -> f32 {
       switch id {
         case 0: { let n = fbm3(vec2f(th * v.a.z * 0.9, back * 0.8 + t * 4.0)); let e = smoothstep(3.0, 0.0, back + n * 3.4 - 0.7) * step(0.0, back); c = tint * vec3f(0.9, 0.7, 0.6) * e * (0.35 + 1.1 * smoothstep(0.35, 0.62, n)) + vec3f(1.9, 0.95, 0.22) * exp(-back * back * 9.0) * step(0.0, back) * (0.5 + n); a = smoothstep(5.0, 0.0, back) * step(0.0, back) * 0.62; }
         case 1: { let g = cells(w * 1.1); let e = smoothstep(4.2, 0.0, back + g.x * 1.6) * step(0.0, back); let edge = smoothstep(0.12, 0.0, g.y - g.x); c = (tint * 0.35 + vec3f(0.25, 0.3, 0.33)) * e * (0.4 + edge) + vec3f(1.1, 1.3, 1.4) * band(back, 0.12, 0.2); a = e * 0.55; }
-        case 2: { let j = (hash2(vec2f(floor(th * 13.0), floor(t * 26.0))) - 0.5) * 0.9; c = vec3f(1.5, 1.6, 2.0) * band(back, 0.5 + j, 0.09 + px / m) * 1.6 + tint * band(back, 0.5 + j, 0.7) * 0.7 + tint * band(back, 1.6 - j * 1.4, 0.12) * 0.8; }
+        case 2: { // two crooked threads that jump to a new shape eighteen times a second
+          let hop = floor(t * 18.0) * 7.3; let u = q / max(r, 0.01) * sqrt(v.a.z); let jag = (vnoise(u * 1.7 + hop) - 0.5) * 1.7 + (vnoise(u * 5.5 - hop) - 0.5) * 0.9; let two = (vnoise(u * 2.6 + hop * 1.7) - 0.5) * 2.8; let wire = 0.05 + px / m;
+          c = vec3f(1.5, 1.6, 2.0) * band(back + jag, 0.7, wire) * 1.5 + tint * band(back + jag, 0.7, 0.34) * 0.55 + tint * band(back + two, 1.3, wire * 1.3) * 1.1 + tint * smoothstep(3.6, 0.0, back) * step(0.0, back) * 0.12; a = smoothstep(3.0, 0.3, back) * step(0.0, back) * 0.22; }
         case 3: { let n = fbm3(vec2f(th * 4.0, back * 0.5 + t * 2.0)); let e = smoothstep(4.5, 0.0, back + (n - 0.5) * 3.0) * step(0.0, back); a = e * 0.85; c = tint * (band(back, 0.15, 0.22) * 1.6 + smoothstep(0.5, 0.75, n) * e * 0.35); }
         case 4: { let tooth = abs(fract(th * v.a.z * 0.42) - 0.5) * 1.5; let e = smoothstep(0.0, 0.12, back - tooth * 0.9 + 0.1) * smoothstep(2.6, 0.2, back); c = vec3f(0.05, 0.035, 0.015) * e + tint * band(back, tooth * 0.9, 0.16) * 0.9; a = e * 0.75; }
         case 6: { let tooth = step(0.5, fract(th * floor(v.a.z * 1.6 + 6.0) / 6.2832)) * 0.34; c = tint * band(back, 0.42 + tooth, 0.10 + px / m) * 2.2 + tint * band(back, 1.3, 0.35) * 0.35; a = smoothstep(1.6, 0.4, back) * step(0.2, back) * 0.25; }
         case 7: { let n = vnoise(vec2f(th * 6.0, back - t * 3.0)); let e = smoothstep(3.0, 0.0, back + n * 1.6) * step(0.0, back); c = tint * e * (0.25 + n * 0.8); a = e * 0.2; }
-        default: { let hop = floor(t * 18.0); let jag = (vnoise(vec2f(th * 9.0, hop)) - 0.5) * 1.5 + (vnoise(vec2f(th * 31.0, hop + 7.0)) - 0.5) * 0.6; let two = (vnoise(vec2f(th * 13.0, hop + 3.0)) - 0.5) * 2.2; // two crooked threads that jump
-        c = tint * band(back + jag, 0.4, 0.16 + px / m) * 2.4 + vec3f(1.0) * band(back + jag, 0.4, 0.05 + px / m) + tint * band(back + two, 1.2, 0.09 + px / m) * 1.3 + tint * smoothstep(4.0, 0.0, back) * step(0.0, back) * 0.14; }
+        default: { let spark = step(0.86, hash2(vec2f(floor(th * 22.0), floor(back * 2.0) + floor(t * 9.0)))); c = tint * band(back, 0.25, 0.16 + px / m) * 2.6 + vec3f(1.0) * band(back, 0.25, 0.06 + px / m) + tint * smoothstep(4.0, 0.0, back) * step(0.0, back) * (0.12 + spark * 1.2); }
       }
       c *= fade; a *= fade;
     }
     case 1: { // pools
       let n = fbm3(p.xz * 0.9 + vec2f(t * 0.12, -t * 0.1)); let e = smoothstep(1.0, 0.86, r + (n - 0.5) * 0.34); let rim = e * smoothstep(0.66, 0.92, r + (n - 0.5) * 0.34);
       if (id == 3) { let sw = fbm3(vec2f(th * 1.6 + r * 4.0 - t * 0.9, r * 5.0 + t * 0.6)); a = e * 0.86; c = vec3f(0.012, 0.004, 0.022) * e + tint * (rim * 0.55 + smoothstep(0.56, 0.72, sw) * 0.35 * e * r) + tint * step(0.985, hash2(floor(p.xz * 5.0) + floor(t * 3.0))) * e * 0.7; }
-      else if (id == 4) { let g = cells(p.xz * 1.5 + vec2f(0.0, t * 0.15)); let bub = smoothstep(0.34, 0.26, g.x) * smoothstep(0.12, 0.24, g.x); let w = smoothstep(0.42, 0.68, n); a = e * 0.72; c = lit(mix(vec3f(0.035, 0.05, 0.02), vec3f(0.12, 0.17, 0.05), w)) * e + tint * vec3f(0.42, 0.34, 0.3) * (bub * 0.5 + rim * 0.38 + w * 0.10) * e; }
+      else if (id == 4) { let g = cells(p.xz * 1.5 + vec2f(0.0, t * 0.15)); let bub = smoothstep(0.34, 0.26, g.x) * smoothstep(0.12, 0.24, g.x); let w = smoothstep(0.42, 0.68, n); a = e * 0.72; c = lit(mix(vec3f(0.035, 0.05, 0.02), vec3f(0.12, 0.17, 0.05), w)) * e + tint * vec3f(0.42, 0.34, 0.3) * (bub * 0.22 * k + rim * 0.38 + w * 0.10) * e; }
       else { let g = cells(p.xz * 0.9); let crack = smoothstep(0.16, 0.0, g.y - g.x); a = e * 0.6; c = tint * e * (crack * 1.1 + 0.06) + tint * rim * 0.35; }
       c *= k; a *= mix(0.6, 1.0, k) * min(k * 3.0, 1.0);
     }
@@ -69,7 +70,7 @@ fn spokes(q: vec2f, r: f32, th: f32, n: f32, seed: f32, thin: f32) -> f32 {
     case 4: { // someone else's blow. Dark ground, red fill, a bright toothed rim: like nothing of yours.
       let red = F.tint[8].rgb; let ins = step(r, 1.0); let fill = step(r, pr) * ins; let w = 0.5 + 0.5 * sin((p.x + p.z) * 2.6 - t * 5.0); let hatch = smoothstep(0.35, 0.65, w); let tooth = step(0.5, fract(th * max(floor(v.a.z * 3.0), 6.0) / 6.2832 + t * 0.12));
       let near = smoothstep(0.16, 0.0, k); let beat = 0.8 + 0.2 * sin(t * 16.0);
-      c = red * (fill * (0.40 + 0.35 * hatch) + ins * 0.10 + band(r, pr, 0.05 * m + px) * ins * 1.6) + (red * 2.6 + vec3f(0.5, 0.12, 0.05)) * (band(r, 0.965, 0.09 * m + px * 1.5) + band(r, 0.965 - 0.17 * m, 0.10 * m + px) * tooth * 0.8) * beat + vec3f(1.5, 0.55, 0.3) * near * ins * 0.5;
+      c = red * (fill * (0.40 + 0.35 * hatch) + ins * 0.10 + band(r, pr, 0.05 * m + px) * ins * 1.6) + (red * 2.6 + vec3f(0.5, 0.12, 0.05)) * (band(r, 0.965, 0.09 * m + px * 1.5) + band(r, 0.965 - 0.17 * m, 0.10 * m + px) * tooth * 0.8) * beat + vec3f(1.5, 0.45, 0.22) * near * ins * 0.24;
       a = ins * mix(0.62, 0.45, fill) + band(r, 1.03, 0.08 * m + px * 2.0) * 0.7;
     }
     case 5: { // what is left on the ground

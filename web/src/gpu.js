@@ -29,7 +29,7 @@ export class Renderer {
     this.tib = up(new Uint16Array(ti), U.INDEX)
     // Blades of seven, five and three corners, sharing them between triangles so each is only worked out once.
     { const most = Math.max(...Object.values(QUALITY).map((q) => q.blades)), g = []; this.bladeAt = {}; for (const [n, tri] of [[7, [0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6]], [5, [0, 1, 2, 2, 1, 3, 2, 3, 4]], [3, [0, 1, 2]]]) { this.bladeAt[n] = [g.length, tri.length]; for (let b = 0; b < most; b++) for (const c of tri) g.push(b * n + c) } this.gib = up(new Uint16Array(g), U.INDEX) }
-    this.airy = ['funnel', 'crescent'].map((k) => Math.floor((meshes.names ?? []).findIndex((n) => n.startsWith(k)) / 3)).filter((m) => m >= 0)
+    this.airy = ['funnel', 'crescent'].map((k) => Math.floor((meshes.names ?? []).findIndex((n) => n.startsWith(k)) / 3)).filter((m) => m >= 0).concat([34, 35, 36, 37, 38, 39, 40, 41])
     const vbuf = (n) => d.createBuffer({ size: n, usage: U.VERTEX | U.COPY_DST })
     this.inst = vbuf(60000 * 48); this.ghostB = vbuf(400 * 48); this.fadeB = vbuf(FADES * 48); this.lawnB = vbuf(4096 * 16); this.tiles = vbuf(16 * 2048); this.dec = vbuf(480 * 32); this.arcB = vbuf(4000 * 48); this.lightB = vbuf(2000 * 24); this.part = vbuf(PARTS * 48); this.digB = vbuf(4096 * 32)
     this.partCpu = new Float32Array(PARTS * 12).fill(-1e9); d.queue.writeBuffer(this.part, 0, this.partCpu); this.partAt = 0; this.partLast = 0; this.dirty = []
@@ -186,7 +186,12 @@ export class Renderer {
     }
     for (let b = PROPS; b < BINS; b++) if (b % 3 < 2) scan(b, 1.6); for (let b = 26 * 3; b < 34 * 3; b++) scan(b, 1.6); for (let b = 0; b < 26 * 3; b += 3) scan(b, 0.5)
     // Tornadoes and thrown crescents are mostly holes, so they are always drawn see-through.
-    for (const m of this.airy) for (let b = m * 3; b < m * 3 + 3; b++) { const first = bins[b * 2], n = Math.min(bins[b * 2 + 1], 400 - at); if (n < 1) continue; for (let k = 0; k < n; k++) { const o = (first + k) * 12; G.set(I.subarray(o, o + 12), (at + k) * 12); I[o + 4] = 0 } runs.push([b, at, n]); at += n }
+    // So are the echoes a dash leaves: hero rows with a negative flash.
+    for (const m of this.airy) for (let b = m * 3; b < m * 3 + 3; b++) {
+      const first = bins[b * 2], n = bins[b * 2 + 1], start = at, hero = m < 42
+      for (let k = 0; k < n && at < 400; k++) { const o = (first + k) * 12; if (hero && I[o + 6] >= 0) continue; G.set(I.subarray(o, o + 12), at * 12); I[o + 4] = 0; at++ }
+      if (at > start) runs.push([b, start, at - start])
+    }
     return { data: G, n: at, runs }
   }
   /** Whatever is about to change its level of detail leaves the solid lists and is drawn as both models at once, sharing each

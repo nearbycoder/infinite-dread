@@ -65,13 +65,13 @@ pub fn Canvas.paint(mut c: Canvas, w: World) {
         let bend = if w.p.dash_t > 0.0 { 2.0 + std.f32.min(1.0, w.p.dash_t / DASH_TIME * 1.6) } else if w.p.air { 2.0 + std.f32.min(0.45, std.f32.abs(w.p.vy) * 0.022) } else { w.p.land * 0.55 }
         let stride = if w.p.air || w.p.dash_t > 0.0 { 1.0 } else { std.f32.min(1.0, v / 5.0) }
         let step = if w.p.air || w.p.dash_t > 0.0 { std.f32.floor(w.p.gait / 3.14159) * 3.14159 + 1.1 } else { w.p.gait }
-        c.add(34 + w.hero.to_u64(), 2.2, true, [w.p.x, w.p.y, w.p.z, w.p.yaw, 1.0, step, if w.p.hurt > 0.05 { 1.0 + w.p.hurt * w.p.hurt } else { 0.0 }, bend, 10.0, 0.0, w.p.tip + 10.0 * std.f32.round(w.p.lean * 100.0), stride])
+        c.add(34 + w.hero.to_u64(), 2.2, true, [w.p.x, w.p.y, w.p.z, w.p.yaw, 1.0, step, if w.p.hurt > 0.05 { 1.0 + w.p.hurt * w.p.hurt } else { 0.0 }, bend, 10.0, 0.14 + 0.6 * (1.0 - w.calm), w.p.tip + 10.0 * std.f32.round(w.p.lean * 100.0), stride]) // a thin light round the edge, stronger the busier it gets
         // Where a dash was: thin copies burning away.
         for g in 0..GHOSTS {
             let at = g * 6
             let k = w.ghosts[at + 5]
             if k <= 0.02 || k > 0.93 { continue }
-            c.add(34 + w.hero.to_u64(), 2.2, false, [w.ghosts[at], w.ghosts[at + 1], w.ghosts[at + 2], w.ghosts[at + 3], 0.98, w.ghosts[at + 4], -0.18 - (1.0 - k) * 0.8, 2.6, if w.hero == 0u8 { 10.0 } else { 5.0 }, 0.85 * k, 0.5, 1.0])
+            c.add(34 + w.hero.to_u64(), 2.2, false, [w.ghosts[at], w.ghosts[at + 1], w.ghosts[at + 2], w.ghosts[at + 3], 0.98, w.ghosts[at + 4], k - 1.0, 2.6, if w.hero == 0u8 { 10.0 } else { 5.0 }, 0.96, 0.5, 1.0]) // 0.96: an echo, drawn see-through
         }
     }
     // The near horde.
@@ -83,7 +83,8 @@ pub fn Canvas.paint(mut c: Canvas, w: World) {
         let tint: f32 = 10.0
         let amt: f32 = 0.0
         let go = std.f32.min(1.0, hyp(w.foes.vx[i], w.foes.vz[i]) / (q.speed * 0.6))
-        if w.foes.frozen[i] > 0.0 { tint = 1.0; amt = 0.8 } else if w.foes.burn[i] > 0.5 { tint = 0.0; amt = 0.4 } else if w.foes.toxin[i] > 0.5 { tint = 4.0; amt = 0.35 } else if rank == 1u8 { tint = 9.0; amt = 0.34 } else if rank == 2u8 { tint = 3.0; amt = 0.45 } else if w.foes.chill[i] > 0.15 { tint = 1.0; amt = 0.3 } else if w.foes.shock[i] > 0.3 { tint = 2.0; amt = 0.25 }
+        // Who is dangerous comes before what ails them.
+        if w.foes.frozen[i] > 0.0 { tint = 1.0; amt = 0.8 } else if rank == 1u8 { tint = 9.0; amt = 0.34 } else if rank == 2u8 { tint = 3.0; amt = 0.45 } else if w.foes.burn[i] > 0.5 { tint = 0.0; amt = 0.32 } else if w.foes.toxin[i] > 0.5 { tint = 4.0; amt = 0.2 } else if w.foes.chill[i] > 0.15 { tint = 1.0; amt = 0.3 } else if w.foes.shock[i] > 0.3 { tint = 2.0; amt = 0.25 }
         c.add(k, q.tall * s, true, [w.foes.x[i], w.foes.y[i], w.foes.z[i], w.foes.yaw[i], s, w.foes.walk[i], w.foes.flash[i], if w.foes.rise[i] < 0.0 { w.foes.rise[i] } else { w.foes.flash[i] * w.foes.flash[i] * 0.42 }, tint, amt, 0.0, go])
     }
     for q in w.corpses {
@@ -134,7 +135,7 @@ pub fn Canvas.paint(mut c: Canvas, w: World) {
             let p = orbit_spot(w, s, a, f, i)
             let r = a.radius * f.area
             let m = a.mesh.to_u64()
-            c.add(m, r * 2.0, false, [p.0, w.ground(p.0, p.1) + 1.1 + r * 0.3, p.1, if m == 44 || m == 47 { t * 9.0 } else { t * 2.0 }, if m == 42 { std.f32.min(r * 0.62, 0.5 + r * 0.32) } else { r * 1.05 }, t * 6.0, 0.0, 0.0, a.school.to_f32(), 1.0, 0.0, 1.0])
+            c.add(m, r * 2.0, false, [p.0, w.ground(p.0, p.1) + 1.1 + r * 0.3, p.1, if m == 44 || m == 47 { t * 9.0 } else { t * 2.0 }, if m == 42 { std.f32.min(r * 0.5, 0.45 + r * 0.2) } else { r * 1.05 }, t * 6.0, 0.0, 0.0, a.school.to_f32(), 1.0, 0.0, 1.0])
         }
     }
     for q in w.zones {

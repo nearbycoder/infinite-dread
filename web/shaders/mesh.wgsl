@@ -9,7 +9,8 @@ struct In {
 }
 struct V {
   @invariant @builtin(position) pos: vec4f, @location(0) p: vec3f, @location(1) n: vec3f, @location(2) col: vec4f, @location(3) @interpolate(flat) fx: vec4f,
-  @location(4) rest: vec3f, @location(5) rn: vec3f, @location(6) ex: vec3f, @location(7) ey: vec3f, @location(8) @interpolate(flat) mat: u32, @location(9) @interpolate(flat) tall: f32,
+  @location(4) rest: vec3f, @location(5) rn: vec3f, @location(6) ex: vec3f, @location(7) ey: vec3f, @location(8) @interpolate(flat) mat: u32,
+  @location(9) @interpolate(flat) calm: f32, @location(10) @interpolate(flat) tall: vec2f, // height at rest, and how much finer than that `rest` runs
 }
 fn rx(v: vec3f, a: f32) -> vec3f { let s = sin(a); let c = cos(a); return vec3f(v.x, v.y * c - v.z * s, v.y * s + v.z * c); }
 fn ry(v: vec3f, a: f32) -> vec3f { let s = sin(a); let c = cos(a); return vec3f(v.x * c + v.z * s, v.y, v.z * c - v.x * s); }
@@ -56,14 +57,16 @@ fn wither(p: vec3f, r: vec3f, g: f32, tall: f32) -> vec3f {
   let w = smoothstep(0.02, 0.34, decay(r, g, tall)); let core = vec3f(p.x * 0.34, p.y * 0.40, p.z * 0.44);
   return mix(p, core, w) * vec3f(1.0, 1.0 - 0.82 * g * g, 1.0) * (1.0 - smoothstep(0.80, 0.98, g));
 }
+/// The hole borrows the orb and pulls it into a ball. So does anything thrown at you: danger has one shape, whatever else is in the air.
+fn ball(i: In) -> bool { return i.c.y < -0.5 || (i.c.y > 0.95 && i.c.x > 7.5 && i.c.x < 8.5); }
 fn place(i: In) -> Pose {
-  var m = animate(rest(i), vec4f(f32(marks(i) >> 4u), i.lo.xyz + i.piv.xyz * i.size.xyz), i.b.y, i.c.w, i.a.xyz);
-  if (i.b.z < 0.0) { m.p = wither(m.p, rest(i), gone(i.b.z), i.size.y); }
+  let q = rest(i); var m = animate(select(q, normalize(q) * 0.5, ball(i)), vec4f(f32(marks(i) >> 5u), i.lo.xyz + i.piv.xyz * i.size.xyz), i.b.y, i.c.w, i.a.xyz);
+  if (i.b.z < 0.0 && i.c.y < 0.95) { m.p = wither(m.p, q, gone(i.b.z), i.size.y); }
   // Squash (rise 0..1) and stretch (rise 2..3) come first, then the lean: pitch, with roll packed in tens above it.
   let sq = clamp(i.b.w, 0.0, 1.0) * step(i.b.w, 1.5); let st = clamp(i.b.w - 2.0, 0.0, 1.0); m.p *= vec3f(1.0 + 0.30 * sq - 0.12 * st, 1.0 - 0.52 * sq - 0.05 * st, (1.0 + 0.30 * sq) * (1.0 + 0.45 * st));
   let roll = round(i.c.z * 0.1); let tip = i.c.z - roll * 10.0; m.p = rx(rz(m.p, roll * 0.01), tip); m.x = rx(rz(m.x, roll * 0.01), tip); m.y = rx(rz(m.y, roll * 0.01), tip);
   // Your own magic never stands between you and the fight: whatever drifts up to the lens dwindles away.
-  if (i.c.y > 0.95 && i.c.x < 7.5 && F.sunCol.w < 1.5) { m.p *= smoothstep(5.0, 12.5, distance(i.a.xyz, F.eye.xyz)); }
+  if (i.c.y > 0.965 && i.c.x < 7.5 && F.sunCol.w < 1.5) { m.p *= smoothstep(5.0, 12.5, distance(i.a.xyz, F.eye.xyz)); }
   // Clawing out of the ground: rise counts up to zero.
   let up = min(i.b.w, 0.0) * 2.1 + select(0.0, sin(F.eye.w * 38.0 + i.a.x) * 0.05, i.b.w < 0.0);
   m.p = ry(m.p, i.a.w) * i.b.x + i.a.xyz + vec3f(0.0, up, 0.0);
@@ -72,9 +75,11 @@ fn place(i: In) -> Pose {
 }
 fn turn(n: vec3f, x: vec3f, y: vec3f) -> vec3f { return x * n.x + y * n.y + cross(x, y) * n.z; }
 @vertex fn vs(i: In) -> V {
-  let m = place(i); var o: V; let n = unfold(i.oct);
+  let m = place(i); var o: V; let q = rest(i); let n = normalize(select(unfold(i.oct), q, ball(i))); let mat = marks(i) & 31u;
   o.pos = F.vp * vec4f(m.p, 1.0); o.p = m.p; o.n = turn(n, m.x, m.y); o.col = i.ink * i.ink; o.fx = vec4f(i.c.xy, i.b.z, i.a.x + i.a.z);
-  o.rest = rest(i); o.rn = n; o.ex = m.x; o.ey = m.y; o.mat = marks(i) & 15u; o.tall = i.size.y;
+  o.rest = q; o.rn = n; o.ex = m.x; o.ey = m.y; o.mat = mat & 15u; o.calm = 1.0; o.tall = vec2f(i.size.y, 1.0);
+  // Materials 16 to 31 are the same sixteen at the scale of a person: finer thread and grain, and skin without scales.
+  if (mat > 15u) { o.rest = q * 3.2; o.tall.y = 3.2; o.calm = select(select(0.8, 0.4, mat == 24u), 0.14, mat == 18u); }
   return o;
 }
 @vertex fn vsShadow(i: In) -> @builtin(position) vec4f { return F.sp * vec4f(place(i).p, 1.0); }
@@ -102,9 +107,12 @@ fn dress(v: V, ff: bool) -> vec3f {
   let tint = F.tint[u32(v.fx.x + 0.5)].rgb; let k = v.fx.y;
   let view = normalize(F.eye.xyz - v.p); let rim = 1.0 - clamp(dot(n, view), 0.0, 1.0); // a hair past one would make pow() return nonsense, and glow spreads it
   if (k < -0.5) { // light goes in, nothing comes out
-    return vec3f(0.004, 0.002, 0.008) + F.tint[3].rgb * pow(rim, 2.4) * 5.0;
+    return vec3f(0.004, 0.002, 0.008) + F.tint[3].rgb * pow(1.0 - abs(dot(n, view)), 2.4) * 5.0;
   }
-  if (k > 0.95 && k < 0.985) { // a funnel: torn ribbons of wind, mostly holes
+  if (k > 0.955 && k < 0.965) { // where you were a moment ago: an outline, thinning
+    BODY = (0.10 + 0.75 * rim * rim) * (1.0 + v.fx.z); return tint * (0.5 + 1.6 * rim);
+  }
+  if (k > 0.965 && k < 0.985) { // a funnel: torn ribbons of wind, mostly holes
     let s = dot(v.p, F.right.xyz); let h = v.p.y + s * 0.35; let sw = vnoise(vec2f(s * 0.55 - F.eye.w * 6.0, h * 1.9 - F.eye.w * 3.0)) * 0.6 + vnoise(vec2f(s * 1.3 - F.eye.w * 10.0, h * 4.6)) * 0.4;
     BODY = smoothstep(0.50, 0.66, sw) * 0.92;
     return fogged(tint * tint * (0.2 + smoothstep(0.58, 0.85, sw) * 1.2) + F.amb.rgb * 0.15, v.p);
@@ -115,22 +123,24 @@ fn dress(v: V, ff: bool) -> vec3f {
   if (k > 0.985 && k < 0.995) { // a blade of nothing: a bright leading edge, and behind it streaks thinning into the dark
     let a = atan2(v.rest.x, v.rest.z + 0.6); let inner = 1.0 - 0.45 * cos(a * 1.2); let e = clamp((length(vec2f(v.rest.x, v.rest.z + 0.6)) - inner) / max(1.0 - inner, 0.02), 0.0, 1.0);
     let s = vnoise(vec2f(a * 3.0 + F.eye.w * 5.0, e * 9.0 - F.eye.w * 7.0)); BODY = smoothstep(0.34, 0.84, e + s * 0.7);
-    let dim = mix(0.5, 1.0, F.tint[0].w); return fogged((tint * tint * (0.10 + 1.3 * e * e * smoothstep(0.3, 0.75, s)) + tint * smoothstep(0.62, 1.0, e) * 1.5 + vec3f(1.0, 0.9, 1.2) * smoothstep(0.86, 1.0, e) * 1.6) * dim, v.p);
+    let dim = mix(0.5, 1.0, F.tint[0].w); return fogged((tint * tint * (0.10 + 1.3 * e * e * smoothstep(0.3, 0.75, s)) + tint * smoothstep(0.62, 1.0, e) * 1.3 + vec3f(1.0, 0.9, 1.2) * smoothstep(0.93, 1.0, e) * 1.1) * dim, v.p);
   }
   if (k > 0.95) { // pure magic: a dark, saturated body with bright veins running through it
     let q = v.p * 2.1; let t = F.eye.w; let a = vnoise(q.xy + vec2f(t * 1.7, -t * 2.3)) + vnoise(q.zy + vec2f(-t * 1.3, -t * 2.9)); let b = vnoise(q.xz * 2.7 - t * 2.0) + vnoise(q.yx * 2.9 + t * 1.4);
     let vein = 1.0 - abs(a * 0.65 + b * 0.35 - 1.0) * 2.6; let hot = clamp(vein, 0.0, 1.0); let calm = 1.15 / (0.75 + dot(tint, vec3f(0.2, 0.7, 0.1)) * 1.1) * select(1.0, mix(0.55, 1.0, F.tint[0].w), v.fx.x < 7.5) * select(1.0, 0.72, v.fx.x > 2.5 && v.fx.x < 3.5); let body = pow(tint, vec3f(1.5));
     let glint = pow(max(dot(reflect(-view, n), F.sun.xyz), 0.0), 40.0) + 0.25 * pow(rim, 3.0);
-    return calm * calm * (body * (0.55 + rim * rim * 2.4) + tint * hot * 1.7 + (tint * 0.7 + vec3f(0.3)) * pow(hot, 6.0) * 1.3 + tint * dot(v.col.rgb, vec3f(0.3)) * 0.5) + F.sunCol.rgb * glint * 0.5;
+    // The model says how much light its shell gives back (paint) and where the heart shows through (glow).
+    let shell = dot(v.col.rgb, vec3f(0.3333)); let heat = v.col.a * v.col.a; let facet = 0.16 + 0.62 * max(dot(n, F.sun.xyz), 0.0);
+    return calm * calm * (shell * (body * (facet + rim * rim * 1.1) + tint * hot * 0.35 + (tint * 0.7 + vec3f(0.3)) * pow(hot, 6.0) * 0.4) + mix(tint, vec3f(1.0), heat * 0.36) * heat * 4.0 + tint * select(0.0, 0.55, v.fx.x > 8.5)) + F.sunCol.rgb * glint * 0.5 * shell; // what you can pick up outshines what you throw
   }
   // Dying: a bright seam runs ahead of each patch as it goes, and what it leaves is soot with a few embers in the cracks.
   let g = gone(v.fx.z); var lip = 0.0; var soot = 0.0;
   if (g > 0.0) {
-    let h = decay(v.rest, g, v.tall); let f = clamp(9.0 / max(v.tall, 0.6), 2.2, 7.0); let crack = 1.0 - abs(vnoise(v.rest.xy * f + v.rest.z * f) + vnoise(v.rest.zx * f * 1.3 + v.rest.y * f) - 1.0) * 2.0;
+    let r = v.rest / v.tall.y; let h = decay(r, g, v.tall.x); let f = clamp(9.0 / max(v.tall.x, 0.6), 2.2, 7.0); let crack = 1.0 - abs(vnoise(r.xy * f + r.z * f) + vnoise(r.zx * f * 1.3 + r.y * f) - 1.0) * 2.0;
     lip = smoothstep(-0.07, 0.0, h) * (1.0 - smoothstep(0.01, 0.10, h)); soot = smoothstep(0.0, 0.09, h); lip += soot * smoothstep(0.80, 0.98, crack) * (1.0 - smoothstep(0.55, 0.95, g)) * 0.7;
   }
   let M = MAT[v.mat]; let far = distance(v.p, F.eye.xyz); var S = surf(v.p, n, v.col.rgb); S.metal = M.x; S.sss = M.y;
-  let near = 1.0 - smoothstep(34.0, 70.0, far);
+  let near = v.calm * (1.0 - smoothstep(34.0, 70.0, far));
   S.g = n;
   if (near > 0.0 && F.opt.x > 0.5) {
     let f = fine(v.rest * M.z, normalize(v.rn), dx * M.z, dy * M.z, LAYER[v.mat]); let tilt = f.tilt * M.w * near;
@@ -139,7 +149,7 @@ fn dress(v: V, ff: bool) -> vec3f {
     S.ao = mix(1.0, 0.62 + 0.38 * smoothstep(0.12, 0.50, f.h), near); S.alb *= mix(1.0, 0.70 + 0.58 * f.h, near);
   } else { S.rough = select(0.75, 0.42, M.x > 0.5); }
   let grime = vnoise(v.rest.xz * 2.1 + v.rest.y * 1.7 + v.fx.w); S.alb *= 0.86 + 0.26 * grime; S.rough = clamp(S.rough + (grime - 0.5) * 0.18, 0.05, 1.0);
-  S.alb = mix(S.alb, tint * (0.25 + dot(S.alb, vec3f(0.5))), k * 0.75);
+  S.alb = mix(S.alb, tint * (0.25 + dot(S.alb, vec3f(0.5))), k * select(0.75, 0.12, v.fx.x > 9.5 && v.fx.x < 10.5)); // white is light on the edge, not paint
   if (k > 0.7 && v.fx.x > 0.5 && v.fx.x < 1.5) { S.rough = 0.16; S.sss = 0.7; } // frozen solid
   // White light belongs to whoever carries it and takes their colour.
   let own = select(vec3f(1.0), tint * 0.5, k > 0.0 && min(v.col.r, min(v.col.g, v.col.b)) > 0.9);

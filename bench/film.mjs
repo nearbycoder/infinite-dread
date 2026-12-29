@@ -92,6 +92,8 @@ export const SCENES = {
   jump: `await F.start(5);const s=game.sim;s.do(12,0,1);F.run(60);F.cam(.2,.3,8);F.move=[1,.1];F.run(50);F.press.jump=true;return F.film({n:16,every:4,cols:4,w:640,crop:.8})`,
   run: `await F.start(5);const s=game.sim;s.do(12,0,1);F.run(60);F.cam(.2,.3,7);return F.film({n:16,every:4,cols:4,w:640,crop:.8,each:(i)=>{F.move=i<8?[1,0]:i<12?[-1,0]:[0,0]}})`,
   level: `await F.start(5);const s=game.sim;s.do(12,0,60);F.run(240);F.cam(.8,.6,17);F.hold=true;s.do(7,13,60);return F.film({n:16,every:3,cols:4,w:640})`,
+  m9c: `await F.start();F.skip(9);F.pilot=true;F.run(260);return F.film({n:4,every:10,cols:2,w:1000,crop:.4,at:[.5,.5]})`,
+  shrine: `await F.start(5);const s=game.sim,p=s.places().find((p)=>p.kind===2);s.do(14,Math.round(p.x+2050)*4096+Math.round(p.z+2048));F.run(90);F.cam(.8,.75,15);return F.film({n:8,every:52,cols:4,w:640})`,
   boss: `await F.start(5);const s=game.sim;s.do(10,0,4);s.do(12,0,300);F.run(240);s.do(8,26,1);F.loom(.34,24);return F.film({n:16,every:12,cols:4,w:640})`,
   bossfall: `await F.start(5);const s=game.sim;s.do(10,0,4);s.do(12,0,500);F.run(240);s.do(8,28,1);F.loom(.36,30,.7);F.run(230);s.do(7,13,-1);s.do(5,13,30);s.do(7,0,4e4);return F.film({n:16,every:16,cols:4,w:640})`,
   threats: `await F.start(5);const s=game.sim;s.do(10,0,6);s.do(12,0,500);for(const a of [33,40])s.do(5,a,6);F.run(200);s.do(8,29,1);F.pilot=true;F.run(300);return F.film({n:12,every:14,cols:3,w:860})`,

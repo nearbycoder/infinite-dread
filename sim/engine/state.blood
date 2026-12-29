@@ -411,8 +411,8 @@ pub fn World.light(mut w: World, x: f32, z: f32, r: f32, power: f32, tint: f32) 
     w.lights.push(x)
     w.lights.push(z)
     w.lights.push(r)
-    // Your own magic dims as it piles up; warnings and rewards never do.
-    w.lights.push(if tint < 7.5 { power * w.calm } else { power })
+    // Your own magic dims as it piles up, and each light adds less the more there are; warnings and rewards never dim.
+    w.lights.push(if tint < 7.5 { power * w.calm / (1.0 + w.lights.len().to_f32() / 150.0) } else { power })
     w.lights.push(tint)
     w.lights.push(0.0)
 }
