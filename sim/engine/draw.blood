@@ -34,6 +34,18 @@ priv fn Canvas.seen(c: Canvas, x: f32, y: f32, z: f32, r: f32) -> bool {
     true
 }
 
+/// The same for scenery, which counts as in view while its shadow is: a tower just off the edge still darkens ground you can see.
+/// Slots 20 and 22 of the view, where the far plane was that nobody asks about, say how far and which way a metre of height throws.
+@inline
+priv fn Canvas.shades(c: Canvas, x: f32, y: f32, z: f32, size: f32) -> bool {
+    for p in 0..5 {
+        let o = p * 4
+        let reach = (c.view[o] * c.view[20] + c.view[o + 2] * c.view[22]) * size
+        if c.view[o] * x + c.view[o + 1] * y + c.view[o + 2] * z + c.view[o + 3] + std.f32.max(reach, 0.0) < -size * 0.85 { return false }
+    }
+    true
+}
+
 /// One thing: `size` is its height in metres after scaling.
 @inline
 priv fn Canvas.add(mut c: Canvas, mesh: u64, size: f32, shade: bool, i: [f32; 12]) {
@@ -45,7 +57,7 @@ priv fn Canvas.add(mut c: Canvas, mesh: u64, size: f32, shade: bool, i: [f32; 12
     // Smaller than a couple of pixels: gone.
     if q > 190.0 { return }
     let lod: u64 = if q < 9.0 { 0 } else if q < 26.0 { 1 } else { 2 }
-    if c.seen(i[0], i[1] + size * 0.5, i[2], size * 0.85) { c.keys.push((mesh * 3 + lod).to_u32()); for v in i { c.raw.push(v) } }
+    if if mesh >= PROP_BASE { c.shades(i[0], i[1] + size * 0.5, i[2], size) } else { c.seen(i[0], i[1] + size * 0.5, i[2], size * 0.85) } { c.keys.push((mesh * 3 + lod).to_u32()); for v in i { c.raw.push(v) } }
     if shade {
         let px = i[0] - c.view[29]
         let pz = i[2] - c.view[30]
