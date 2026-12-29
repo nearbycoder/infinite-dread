@@ -104,8 +104,8 @@ export class Game {
       let mx = 0, mz = 0, ax = 0, az = 1, b = 0
       if (this.state === 'play') { [mx, mz] = this.cam.world(i.x, i.y); ax = -Math.sin(this.cam.yaw); az = -Math.cos(this.cam.yaw); b = (i.jump ? 1 : 0) | (i.dash ? 2 : 0) | (i.glide ? 4 : 0) | (i.aim ? 8 : 0) }
       else if (this.state === 'title') { const h = this.h; const g = this.clock * .22; mx = Math.cos(g) * .5 - h[H.x] * .01; mz = Math.sin(g) * .5 - h[H.z] * .01; s.do(DO.heal, 0, 1); if (h[H.offers]) s.do(DO.skip) }
-      const n = Math.ceil(dt / .034); for (let k = 0; k < n; k++) { s.step(dt / n, mx, mz, k ? b & 12 : b, ax, az); const bursts = s.drain(0); if (bursts.length) this.R.spawn(bursts.slice(), this.clock) }
-      this.R.addArcs(s.drain(1).slice()); const nums = s.drain(3).slice(); if (this.save.settings.numbers && this.state !== "title") { const room = 70 - this.R.nums.length; this.R.addNumbers(nums.length / 6 > room ? nums.slice(0, Math.max(6, room * 6)) : nums) }; this.events(); const fx = s.sfx(); if (this.state !== 'title') this.audio.effects(fx)
+      const n = Math.ceil(dt / .034); for (let k = 0; k < n; k++) { s.step(dt / n, mx, mz, k ? b & 12 : b, ax, az); const bursts = s.drain(0).slice(); if (bursts.length) { this.R.spawn(bursts, this.clock); this.audio.near(bursts) } }
+      const arcs = s.drain(1).slice(); this.R.addArcs(arcs); this.audio.zaps(arcs); const nums = s.drain(3).slice(); this.audio.hits(nums); if (this.save.settings.numbers && this.state !== "title") { const room = 70 - this.R.nums.length; this.R.addNumbers(nums.length / 6 > room ? nums.slice(0, Math.max(6, room * 6)) : nums) }; this.events(); const fx = s.sfx(); if (this.state !== 'title') this.audio.effects(fx)
       if (this.frame % 2) this.drainTiles(1); s.scatter(1)
     }
     const h = this.h = s.hud().slice(); P.sim += (performance.now() - a - P.sim) * .05
@@ -114,7 +114,7 @@ export class Game {
       if (!h[H.alive]) { this.dead = (this.dead || 0) + raw; this.slow = .5; if (this.dead > 1.9) this.finish(false) } else if (this.mode === MODE.survival && !this.won && h[H.time] >= 1200) { this.finish(true); this.won = true }
       this.ui.hud(h, this.frame, this.cam, raw)
     }
-    const A = this.audio, calm = this.state === 'title' ? .3 : 0; A.intensity += (clamp(Math.log10(1 + h[H.heat]) / 3 + h[H.time] / 2600, 0, 1) - calm - A.intensity) * ease(.6); A.boss = [0, 1, 2].some((k) => h[H.boss + k * 6] >= 0) ? 1 : 0; A.calm = h[H.heat] < 14 ? 1 : 0
+    const A = this.audio, calm = this.state === 'title' ? .3 : 0; A.intensity += (clamp(Math.log10(1 + h[H.heat]) / 3 + h[H.time] / 2600, 0, 1) - calm - A.intensity) * ease(.6); A.boss = [0, 1, 2].some((k) => h[H.boss + k * 6] >= 0) ? 1 : 0; A.calm = h[H.heat] < 14 ? 1 : 0; A.frame(this.state, h, H, this.cam.yaw, this.won && h[H.alive], this.cat.abilities)
     const p = [h[H.x], h[H.y], h[H.z]], c = performance.now()
     if (this.state === 'title') { this.cam.yaw += raw * .05; this.cam.want = 19 + 5 * Math.sin(this.clock * .13); this.cam.pitch = .33 + .12 * Math.sin(this.clock * .09) }
     const view = this.cam.update(p, this.state === 'play' ? i : null, raw, { sens: this.save.settings.sens, invert: this.save.settings.invert, shake: h[H.shake] * this.save.settings.shake * (this.state === 'title' ? .3 : 1), speed: Math.hypot(h[H.vx], h[H.vz]), crowd: this.grow = (this.grow ?? 0) + (clamp(h[H.level] / 45, 0, 1) - (this.grow ?? 0)) * ease(.25), ground: (x, z) => this.ground(x, z) })
