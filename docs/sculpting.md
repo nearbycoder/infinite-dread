@@ -1,6 +1,6 @@
 # Sculpting models
 
-Every model is a function in `forge/` that presses lumps of clay together. The forge fires the clay into a mesh, simplifies it to three levels of detail, paints it and bakes contact shadow into the colour.
+Every model is a function in `forge/` that presses lumps of clay together. The forge fires the clay into a mesh, simplifies it, paints it and bakes contact shadow into the colour. It does this for three levels of detail.
 
 ```
 tools/clay.sh heroes vane quill                      # build only these, into .work/m/
@@ -17,7 +17,7 @@ PACKS=heroes tools/forge.sh                          # rebuild one
 - Metres. The model stands on Y = 0 and faces +Z.
 - Order in `forge/main.blood` is fixed. The simulation finds models by index.
 - `k.on(TAG, pivot)` says which limb the next shapes belong to and what it turns about. `LEG_L/R` bend at 0.52 of the pivot's height. `ARM_L/R`, `HEAD`, `JAW`, `WING_L/R`, `TAIL`, `CAPE`, `LEAF`, `SPINE`, `BUG_A/B`, `SPIN`, `ORBIT` and `FLOAT` each move in `animate` in `web/shaders/mesh.wgsl`. End with `k.still()`.
-- `k.keep = [fine, middle, low]` is the triangle budget. The horde puts thousands of creatures on screen at the middle and low levels, so those two matter most.
+- `k.keep = [fine, middle, low]` is the triangle budget. The horde puts thousands of creatures on screen at the middle and low levels, so those two matter most. The middle level is fired again on a coarser grid with thin parts thickened. The low level is not simplified at all: each lump becomes one plain solid, the largest first, until the budget is spent (`forge/blocks.blood`). A few big lumps therefore read better from afar than many small ones.
 - `k.res` is how many cells the clay is fired at along its longest side. Raise it for small details, up to about 260.
 
 ## Clay

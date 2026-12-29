@@ -6,7 +6,7 @@ priv fn Forge.wants(f: Forge, name: str) -> bool { if f.only.len() == 0 { return
 
 priv fn Forge.new(only: Vec<str>) -> Forge { Forge { pack: Pack.new(), seed: 0u32, verts: 0, only: only.clone() } }
 
-/// Build one asset at three levels of detail: shape it, fire the clay once, simplify that twice more.
+/// Build one asset at three levels of detail: shape it, fire the clay, fire it again coarser, then lay it down in blocks.
 /// `ground` darkens contact with Y = 0.
 priv fn Forge.make(mut f: Forge, name: str, build: fn(mut Kit) -> (), ao: f32 = 0.72, ground: bool = true, wet: bool = true) fails { bloodshot.Error } {
     f.seed += 1u32
@@ -31,18 +31,22 @@ priv fn Forge.make(mut f: Forge, name: str, build: fn(mut Kit) -> (), ao: f32 = 
                 body = body.decimated(bloodshot.DecimateSpec { target_tris: k.keep[0] * 5u32, crease_deg: 65.0, preserve_border: false })
                 let own = clay.owners(body)
                 body = body.decimated(spec, own)
-            } else {
+                k.glaze(clay, body, cell)
+            } else if lod == 2 { k.blocks(clay, left) } else {
                 // Holes and thin bridges stop simplification, so fire again on a coarser grid until the budget is met.
-                let res: f32 = if lod == 1 { 84.0 } else { 36.0 }
+                let rough = bloodshot.DecimateSpec { target_tris: left, crease_deg: 180.0, preserve_border: false }
+                let res: f32 = 84.0
+                let coarse = clay.stout(0.0)
                 for go in 0..6 {
-                    let (m, c) = clay.fire(res, if lod == 1 { 0.18 } else { 0.30 })?
-                    body = m.decimated(spec)
+                    coarse = clay.stout(clay.span() / res * 0.8)
+                    let (m, c) = coarse.fire(res, 0.0)?
+                    body = m.decimated(rough)
                     cell = c
                     if (body.indices.len() / 3).to_u32() <= left + left / 6u32 { break }
                     res *= 0.78
                 }
+                k.glaze(coarse, body, cell * 0.5)
             }
-            k.glaze(clay, body, cell * (if lod == 0 { 1.0 } else { 0.5 }))
         }
         if ao > 0.0 { k.occlude(ao, ground) }
         k.settle()

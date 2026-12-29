@@ -1,0 +1,165 @@
+/// The farthest level of detail. A few hundred triangles cannot be simplified out of a fired surface:
+/// thin limbs tear into shards. So every lump that still shows is laid down as one plain solid, the
+/// largest first, until the budget is spent. Solids overlap instead of joining, so nothing can tear.
+namespace forge
+
+/// Roughly how much of the picture a lump covers, in square metres.
+priv fn Lump.bulk(l: Lump) -> f32 {
+    if l.kind == 1u64 { return l.b.sub(l.a).length() * (l.r0 + l.r1) + l.r0 * l.r0 + l.r1 * l.r1 }
+    if l.kind == 3u64 { return l.r0 * l.r1 * 7.0 }
+    if l.kind > 3u64 { return l.b.y * (l.r0 + l.r1) }
+    let least = std.f32.min(l.b.x, std.f32.min(l.b.y, l.b.z)) + 0.000001
+    l.b.x * l.b.y * l.b.z / least * (if l.kind == 2u64 { 4.0 } else { 3.1 })
+}
+
+/// The share of a lump's skin that lies on or near the surface of the whole.
+priv fn Clay.bare(c: Clay, l: Lump, slack: f32) -> f32 {
+    let at: Vec<bloodshot.V3> = []
+    if l.kind == 1u64 {
+        let (s, u) = across(l.b.sub(l.a))
+        for i in 0..3 {
+            let t = i.to_f32() * 0.5
+            let m = l.a.add(l.b.sub(l.a).mul(t))
+            let r = l.r0 + (l.r1 - l.r0) * t
+            at.push(m.add(s.mul(r)))
+            at.push(m.sub(s.mul(r)))
+            at.push(m.add(u.mul(r)))
+            at.push(m.sub(u.mul(r)))
+        }
+    } else {
+        let mid = if l.kind > 3u64 { l.a.add(l.y.mul(l.b.y * 0.5)) } else { l.a }
+        let r = if l.kind == 3u64 { v(l.r0, l.r1, l.r0 * l.fold) } else if l.kind > 3u64 { let w = (l.r0 + l.r1) * 0.5; v(w, l.b.y * 0.5, w * l.b.z) } else { l.b }
+        at.push(mid.add(l.x.mul(r.x)))
+        at.push(mid.sub(l.x.mul(r.x)))
+        at.push(mid.add(l.y.mul(r.y)))
+        at.push(mid.sub(l.y.mul(r.y)))
+        at.push(mid.add(l.z.mul(r.z)))
+        at.push(mid.sub(l.z.mul(r.z)))
+    }
+    let seen: f32 = 0.0
+    for p in at { if c.probe(p).0 > -slack { seen += 1.0 } }
+    seen / at.len().to_f32()
+}
+
+/// Two directions square to `d` and to each other.
+priv fn across(d: bloodshot.V3) -> (bloodshot.V3, bloodshot.V3) {
+    let n = if d.length() < 0.000001 { v(0.0, 1.0, 0.0) } else { d.unit() }
+    let s = (if std.f32.abs(n.y) > 0.9 { v(1.0, 0.0, 0.0) } else { v(0.0, 1.0, 0.0) }).cross(n).unit()
+    (s, n.cross(s))
+}
+
+/// Add a triangle facing the way its corners' normals do.
+priv fn face(mut m: bloodshot.Mesh3D, a: u64, b: u64, c: u64) {
+    let p = m.positions[a]
+    let n = m.positions[b].sub(p).cross(m.positions[c].sub(p))
+    if n.dot(m.normals[a].add(m.normals[b]).add(m.normals[c])) < 0.0 { m.triangle(a, c, b) } else { m.triangle(a, b, c) }
+}
+
+/// Skin a stack of rings of `n` corners; a ring of no size closes to a point.
+priv fn stack(mut m: bloodshot.Mesh3D, mids: Vec<bloodshot.V3>, wide: Vec<f32>, x: bloodshot.V3, z: bloodshot.V3, flat: f32, n: u64) {
+    let up = x.cross(z).unit()
+    let up = if up.dot(mids[mids.len() - 1].sub(mids[0])) < 0.0 { up.mul(-1.0) } else { up }
+    let from: Vec<u64> = []
+    for i in 0..mids.len() {
+        from.push(m.positions.len())
+        let below = if i > 0 { i - 1 } else { i }
+        let above = if i + 1 < mids.len() { i + 1 } else { i }
+        let slope = (wide[below] - wide[above]) / std.f32.max(0.0001, mids[above].sub(mids[below]).length())
+        if wide[i] <= 0.0 { m.vertex(mids[i], up.mul(if i == 0 { -1.0 } else { 1.0 }), 0.0, 0.0); continue }
+        for j in 0..n {
+            let a = (j.to_f32() + 0.5) * 6.2831853 / n.to_f32()
+            let o = x.mul(std.f32.cos(a)).add(z.mul(std.f32.sin(a) * flat))
+            m.vertex(mids[i].add(o.mul(wide[i])), o.unit().add(up.mul(slope)).unit(), 0.0, 0.0)
+        }
+    }
+    for i in 0..mids.len() - 1 {
+        for j in 0..n {
+            let a = from[i] + (if wide[i] > 0.0 { j } else { 0 })
+            let b = from[i] + (if wide[i] > 0.0 { (j + 1) % n } else { 0 })
+            let c = from[i + 1] + (if wide[i + 1] > 0.0 { j } else { 0 })
+            let d = from[i + 1] + (if wide[i + 1] > 0.0 { (j + 1) % n } else { 0 })
+            if a != b { face(mut m, a, b, d) }
+            if c != d { face(mut m, a, d, c) }
+        }
+    }
+}
+
+/// One lump as a closed solid of 9 to 30 triangles, no thinner than `thin`.
+priv fn Lump.solid(l: Lump, thin: f32, big: bool) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    if l.kind == 1u64 {
+        // A few flat sides cut inside the circle, so stand them out a little.
+        let r0 = std.f32.max(l.r0, thin) * 1.12
+        let r1 = std.f32.max(l.r1, if l.r1 < l.r0 * 0.3 { 0.0 } else { thin }) * 1.12
+        let d = l.b.sub(l.a)
+        let (s, u) = across(d)
+        let n = if d.length() < 0.000001 { v(0.0, 1.0, 0.0) } else { d.unit() }
+        if r1 < thin * 0.5 { stack(mut m, [l.a, l.b.add(n.mul(r1))], [r0, 0.0], s, u, 1.0, if big { 5 } else { 3 }); return m }
+        if big { stack(mut m, [l.a.sub(n.mul(r0 * 0.8)), l.a, l.b, l.b.add(n.mul(r1 * 0.8))], [0.0, r0, r1, 0.0], s, u, 1.0, 5) } else { stack(mut m, [l.a, l.b, l.b.add(n.mul(r1 * 0.8))], [r0, r1, 0.0], s, u, 1.0, 3) }
+        return m
+    }
+    if l.kind == 2u64 {
+        let e = v(std.f32.max(l.b.x, thin), std.f32.max(l.b.y, thin), std.f32.max(l.b.z, thin))
+        let ax = [l.x.mul(e.x), l.y.mul(e.y), l.z.mul(e.z)]
+        for i in 0..3 {
+            for s in 0..2 {
+                let o = ax[i].mul(if s == 0 { -1.0 } else { 1.0 })
+                let p = ax[(i + 1) % 3]
+                let q = ax[(i + 2) % 3]
+                let at = m.positions.len()
+                for w in [p.add(q), p.sub(q), v(0.0, 0.0, 0.0).sub(p).sub(q), q.sub(p)] { m.vertex(l.a.add(o).add(w), o.unit(), 0.0, 0.0) }
+                face(mut m, at, at + 1, at + 2)
+                face(mut m, at, at + 2, at + 3)
+            }
+        }
+        return m
+    }
+    if l.kind == 3u64 {
+        // A hoop: its outer band only, too thin to see the inside of.
+        let h = l.y.mul(std.f32.max(l.r1, thin))
+        stack(mut m, [l.a.sub(h), l.a.add(h)], [l.r0 + l.r1, l.r0 + l.r1], l.x, l.z, l.fold, if big { 8 } else { 6 })
+        return m
+    }
+    if l.kind > 3u64 {
+        let r1 = std.f32.max(l.r1, thin)
+        stack(mut m, [l.a, l.a.add(l.y.mul(l.b.y)), l.a.add(l.y.mul(l.b.y * 1.02))], [std.f32.max(l.r0, thin), r1, 0.0], l.x, l.z, l.b.z, if big { 8 } else { 5 })
+        return m
+    }
+    let e = v(std.f32.max(l.b.x, thin), std.f32.max(l.b.y, thin), std.f32.max(l.b.z, thin))
+    let y = l.y.mul(e.y)
+    if big { stack(mut m, [l.a.sub(y), l.a.sub(y.mul(0.5)), l.a.add(y.mul(0.5)), l.a.add(y)], [0.0, e.x * 0.92, e.x * 0.92, 0.0], l.x, l.z, e.z / e.x, 6) } else { stack(mut m, [l.a.sub(y), l.a, l.a.add(y)], [0.0, e.x * 1.1, 0.0], l.x, l.z, e.z / e.x, 4) }
+    m
+}
+
+pub fn Kit.blocks(mut k: Kit, c: Clay, most: u32) {
+    let thin = c.span() * 0.011
+    let worth: Vec<f32> = []
+    for l in c.lumps {
+        // Lights are how you know a creature in the dark, so they count for more than their size.
+        let w = if l.cut { 0.0 } else { l.bulk() * c.bare(l, thin) * (if c.inks[l.ink].glow > 0.4 { 4.0 } else { 1.0 }) }
+        worth.push(if w < thin * thin * 2.0 { 0.0 } else { w })
+    }
+    let left = most.to_i64()
+    let grit = k.grit
+    k.grit = 0.05
+    for go in 0..c.lumps.len() {
+        let best: u64 = 0
+        for i in 0..worth.len() { if worth[i] > worth[best] { best = i } }
+        if worth[best] <= 0.0 || left < 9i64 { break }
+        worth[best] = 0.0
+        let l = c.lumps[best]
+        let m = l.solid(thin, go < 5)
+        let cost = (m.indices.len() / 3).to_i64()
+        if cost > left { continue }
+        left -= cost
+        let i = c.inks[l.ink]
+        k.paint = i.paint.mul(0.94)
+        k.glow = i.glow
+        k.mat = i.mat
+        k.part = i.part
+        k.pivot = i.pivot
+        k.m.push_mesh(m, bloodshot.Transform3D {})
+        k.seal()
+    }
+    k.grit = grit
+}
