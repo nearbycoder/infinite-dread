@@ -14,7 +14,7 @@ export function packMeshes(files) {
   for (const { j, bin } of packs) {
     const [v, i] = j.bufferViews
     verts.set(bin.subarray(v.byteOffset ?? 0, (v.byteOffset ?? 0) + v.byteLength), vo); idx.set(bin.subarray(i.byteOffset, i.byteOffset + i.byteLength), io)
-    for (const m of j.meshes) { const p = m.primitives[0], a = j.accessors[p.attributes.POSITION], b = j.accessors[p.indices]; table.push({ base: (vo + a.byteOffset) / 40, first: (io + b.byteOffset) / 4, count: b.count }); names.push(m.name) }
+    for (const m of j.meshes) { const p = m.primitives[0], a = j.accessors[p.attributes.POSITION], b = j.accessors[p.indices]; table.push({ base: (vo + a.byteOffset) / 40, first: (io + b.byteOffset) / 4, count: b.count, box: a.min && [...a.min, ...a.max] }); names.push(m.name) }
     vo += v.byteLength; io += i.byteLength
   }
   return { verts, idx, table, names }
