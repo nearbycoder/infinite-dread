@@ -102,7 +102,7 @@ export const TITLE = { ...SONG[0], bpm: 66, hall: [4.2, .36], lead: 'celesta', s
 export const GIANT = {
   26: { by: 'braam', line: [[0, 4], [0, 2], [1, 2], [0, 8], [-2, 4], [1, 4], [0, 8]] }, // the castle takes a step
   27: { by: 'aah', line: [[7, 6], [3, 2], [6, 8], [5, 6], [2, 2], [0, 8]] }, // a lullaby with something wrong in it
-  28: { by: 'brass', line: [[-5, 4], [0, 4], [1, 8], [4, 4], [1, 4], [0, 8]] }, // up out of the sand and down again
+  28: { by: 'brass', line: [[-5, 4], [0, 4], [1, 8], [4, 4], [1, 4], [0, 8]], hunt: 'I I bII I I I bII V', toll: 'I I bII I' }, // up out of the sand and down again, in the desert's own bright third
   29: { by: 'brass', line: [[0, 2], [0, 2], [3, 4], [6, 8], [5, 2], [5, 2], [3, 4], [0, 8]] }, // hammer, hammer, blaze
   30: { by: 'horn', line: [[12, 8], [11, 8], [6, 8], [7, 8]] }, // a long cold breath out
   31: { by: 'aah', line: [[0, 4], [1, 4], [0, 4], [1, 4], [3, 8], [1, 8]] }, // the doors open and shut

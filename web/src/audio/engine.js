@@ -1,7 +1,7 @@
 // The mixer. It runs on the audio thread, owns every voice, and allocates nothing while it plays.
 // Voices go to buses, buses are shaped and ducked, and one limiter guards the end.
 export const BUS = { bed: 0, lead: 1, low: 2, drum: 3, mass: 4, cast: 5, key: 6, amb: 7 }
-const BUSES = 8, BLOCK = 128, LIVE = 64, SPARE = 8, dB = (x) => 10 ** (x / 20)
+const BUSES = 8, BLOCK = 128, LIVE = 64, SPARE = 16, dB = (x) => 10 ** (x / 20)
 
 class Voice {
   constructor() { this.on = false; this.pos = this.rate = this.wait = this.amp = this.gl = this.gr = this.t = this.off = this.rel = this.atk = this.hall = this.room = this.echo = this.cut = this.cutTo = this.cutK = this.z1 = this.z2 = this.y1 = this.y2 = this.end = this.ls = this.le = this.prio = this.group = this.bus = this.pow = this.slide = this.id = 0; this.lev = this.levTo = this.levK = 1; this.l = this.r = this.tag = null; this.q = .7; this.dying = false }
@@ -10,7 +10,7 @@ class Voice {
 class Eq {
   constructor(sr, type, f, q, g = 0) { this.s = new Float64Array(8); this.set(sr, type, f, q, g) }
   set(sr, type, f, q, g = 0) {
-    const w = 2 * Math.PI * f / sr, c = Math.cos(w), a = Math.sin(w) / (2 * q), A = 10 ** (g / 40); let b0, b1, b2, a0, a1, a2
+    const w = 2 * Math.PI * Math.min(f, sr * .45) / sr, c = Math.cos(w), a = Math.sin(w) / (2 * q), A = 10 ** (g / 40); let b0, b1, b2, a0, a1, a2
     if (type === 'hp') { b0 = (1 + c) / 2; b1 = -(1 + c); b2 = b0; a0 = 1 + a; a1 = -2 * c; a2 = 1 - a } else if (type === 'lp') { b0 = (1 - c) / 2; b1 = 1 - c; b2 = b0; a0 = 1 + a; a1 = -2 * c; a2 = 1 - a }
     else if (type === 'bell') { b0 = 1 + a * A; b1 = -2 * c; b2 = 1 - a * A; a0 = 1 + a / A; a1 = -2 * c; a2 = 1 - a / A } else { const k = 2 * Math.sqrt(A) * a; b0 = A * ((A + 1) + (A - 1) * c + k); b1 = -2 * A * ((A - 1) + (A + 1) * c); b2 = A * ((A + 1) + (A - 1) * c - k); a0 = (A + 1) - (A - 1) * c + k; a1 = 2 * ((A - 1) - (A + 1) * c); a2 = (A + 1) - (A - 1) * c - k }
     this.b0 = b0 / a0; this.b1 = b1 / a0; this.b2 = b2 / a0; this.a1 = a1 / a0; this.a2 = a2 / a0; return this
@@ -45,7 +45,7 @@ export class Engine {
     this.sr = sr; this.time = 0; this.bank = new Map(); this.v = Array.from({ length: LIVE + SPARE }, () => new Voice()); this.live = 0; this.most = 0; this.started = 0; this.stolen = 0; this.serial = 0; const f = () => new Float32Array(BLOCK)
     this.bus = Array.from({ length: BUSES }, () => ({ l: f(), r: f(), g: 1, to: 1 })); this.hallIn = f(); this.roomIn = f(); this.echoIn = f(); this.tl = f(); this.tr = f(); this.ml = f(); this.mr = f(); this.sl = f(); this.sr2 = f(); this.zero = f(); this.seed = 7
     this.hall = new Hall(sr, { size: 1.25, rt: 3.2, damp: .38 }); this.room = new Hall(sr, { size: .55, rt: 1.1, damp: .3, low: 220, pre: .004 }); this.wetHall = .34; this.wetRoom = .3
-    this.echoL = new Float32Array(sr * 2); this.echoR = new Float32Array(sr * 2); this.ei = 0; this.echoLen = Math.round(sr * .4); this.e1 = this.e2 = this.e3 = this.e4 = 0
+    this.echoL = new Float32Array(sr * 2); this.echoR = new Float32Array(sr * 2); this.ei = 0; this.echoLen = this.echoAt = this.echoWas = Math.round(sr * .4); this.ex = 1; this.e1 = this.e2 = this.e3 = this.e4 = 0
     this.vol = { master: 1, music: 1, sfx: 1 }; this.g = { master: 0, music: 1, sfx: 1, muffle: 1, mus: 1, fxs: 1 }; this.muffle = 1; this.musicTo = 1; this.fxTo = 1; this.size = 1; this.mf = new Float64Array(4)
     // Ducks: how far each thing pushes the others down, in decibels by bus.
     this.duck = { kick: { v: 0, r: .16, by: [2.6, .6, 1.4, 0, .8, 0, 0, 1] }, big: { v: 0, r: .75, by: [7, 5.5, 6, 4, 6, 2.5, 0, 6] }, key: { v: 0, r: .28, by: [2.4, 2.2, 1.2, 1.4, 5.5, 4, 0, 3] } }
@@ -74,11 +74,12 @@ export class Engine {
   slot(prio, v, tag, max, sfx) {
     let free = null, worst = null, low = Infinity, same = 0, old = null, live = 0, mine = 0; for (const q of this.v) { if (!q.on) { free ??= q; continue } if (q.dying) continue; live++; if (q.sfx === sfx) mine++; if (tag && q.tag === tag) { same++; if (!old || q.id < old.id) old = q } const s = q.prio + q.pow * q.env * .6 - Math.min(1, q.t / this.sr) * .9; if (s < low) { low = s; worst = q } }
     if (same >= max) { this.fade(old); live-- } else if (live >= LIVE || mine >= (sfx ? 34 : 46)) { if (low > prio + .6 || !worst) return null; this.fade(worst); this.stolen++ }
-    if (free) return free; for (const q of this.v) if (q.dying) return q; return worst
+    if (free) return free; let soft = null; for (const q of this.v) { if (!q.on) return q; if (q.dying && (!soft || q.amp * q.pow < soft.amp * soft.pow)) soft = q } return soft ?? worst
   }
   /** Lean on a sounding voice: new loudness, and maybe a new filter, reached over about `s` seconds. */
   ride(q, id, v, s = .3, cut) { if (!q || !q.on || q.id !== id) return false; q.levTo = v; q.levK = 1 - Math.exp(-BLOCK / this.sr / s); if (cut) { q.cutTo = cut; q.cutK = q.levK } return true }
-  fade(q, s = .012) { q.dying = true; q.off = 0; q.rel = Math.exp(-6.9 * BLOCK / this.sr / s) }
+  /** Out quickly but without a click. One that has not begun yet just goes. */
+  fade(q, s = .012) { if (q.wait > 0) { q.on = false; q.l = q.r = null; return } q.dying = true; q.off = 0; q.rel = Math.exp(-6.9 * BLOCK / this.sr / s) }
   release(q, id, r) { if (q && q.on && q.id === id) { q.off = Math.min(q.off, q.t); if (r) q.rel = Math.exp(-6.9 * BLOCK / this.sr / r) } }
   hush(from, to, s = .3) { for (const q of this.v) if (q.on && q.bus >= from && q.bus <= to) { q.off = 0; q.rel = Math.min(q.rel, Math.exp(-6.9 * BLOCK / this.sr / s)) } }
 
@@ -109,7 +110,8 @@ export class Engine {
       const b = this.bus[k], to = b.to * dB(-(D.kick.v * D.kick.by[k] + D.big.v * D.big.by[k] + D.key.v * D.key.by[k])); for (const e of this.eq[k]) e.run(b.l, b.r, n); this.sq[k]?.run(b.l, b.r, n)
       const d = (to - b.g) / n, L = k < 4 ? ml : sl, R = k < 4 ? mr : fr; let v = b.g; for (let i = 0; i < n; i++) { v += d; L[i] += b.l[i] * v; R[i] += b.r[i] * v } b.g = to
     }
-    { const E = this.echoIn, A = this.echoL, B = this.echoR, N = A.length; let i0 = this.ei, { e1, e2, e3, e4 } = this; for (let i = 0; i < n; i++) { let p = i0 - this.echoLen; if (p < 0) p += N; const a = A[p], b = B[p]; e1 += (b * .42 + E[i] - e1) * .3; e2 += (a * .42 - e2) * .3; e3 += (e1 - e3) * .03; e4 += (e2 - e4) * .03; A[i0] = e1 - e3 + 1e-18; B[i0] = e2 - e4 + 1e-18; ml[i] += a * .5; mr[i] += b * .5; this.hallIn[i] += (a + b) * .12; if (++i0 >= N) i0 = 0 } this.ei = i0; this.e1 = e1; this.e2 = e2; this.e3 = e3; this.e4 = e4 }
+    { const E = this.echoIn, A = this.echoL, B = this.echoR, N = A.length; let i0 = this.ei, { e1, e2, e3, e4 } = this; if (this.echoAt !== this.echoLen && this.ex >= 1) { this.echoWas = this.echoAt; this.echoAt = this.echoLen; this.ex = 0 } const dx = 1 / (this.sr * .05) // a new length fades in over the old one
+      for (let i = 0; i < n; i++) { let p = i0 - this.echoAt; if (p < 0) p += N; let a = A[p], b = B[p]; if (this.ex < 1) { let o = i0 - this.echoWas; if (o < 0) o += N; a = A[o] + (a - A[o]) * this.ex; b = B[o] + (b - B[o]) * this.ex; this.ex = Math.min(1, this.ex + dx) } e1 += (b * .42 + E[i] - e1) * .3; e2 += (a * .42 - e2) * .3; e3 += (e1 - e3) * .03; e4 += (e2 - e4) * .03; A[i0] = e1 - e3 + 1e-18; B[i0] = e2 - e4 + 1e-18; ml[i] += a * .5; mr[i] += b * .5; this.hallIn[i] += (a + b) * .12; if (++i0 >= N) i0 = 0 } this.ei = i0; this.e1 = e1; this.e2 = e2; this.e3 = e3; this.e4 = e4 }
     const wet = dB(-(D.big.v * 3 + D.kick.v * .8)); this.hall.run(this.hallIn, ml, mr, n, this.wetHall * wet); this.room.run(this.roomIn, sl, fr, n, this.wetRoom)
     this.carved += (this.carveTo - this.carved) * .01; if (this.carved > .02) { if (!(this.serial & 1) || !this.carve.init) { this.carve.set(this.sr, 'bell', 2800, .7, -5.5 * this.carved); this.carve.init = 1 } this.carve.run(ml, mr, n) } this.air.run(ml, mr, n); this.glue.run(ml, mr, n)
     // A choice on screen puts the music behind a door.

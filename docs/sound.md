@@ -14,13 +14,15 @@ web/src/audio/engine.js     voices, buses, reverb, ducking, limiter
 web/src/audio/worklet.js    runs the last four on the audio thread, in a single node
 ```
 
-**One node.** The page makes one `AudioWorkletNode` and never another, so nothing can leak in a long run. There are 64 voices. When they run out, the least important and quietest one fades over a few milliseconds.
+**One node.** The page makes one `AudioWorkletNode` and never another, so nothing can leak in a long run. There are 64 voices. When they run out, the least important and quietest one fades over a few milliseconds. It always runs at 48 kHz, whatever the headphones do; the browser converts.
 
 **The theme.** Each leap is a step wider than the last, a fifth, a sixth, a seventh, an octave, and then it sighs down. Every region bends it to its own scale and has a melody of its own beside it. When a colossus falls, or the night is won, the last step resolves the other way.
 
 **Danger.** There are five levels. Parts join at once and leave slowly, always on a bar line. `NEED` in `songs.js` says which part waits for which level in which passage. Killing fast counts as danger as much as being surrounded does.
 
 **Crowds.** Up to about a hundred deaths a second are heard one by one. Above that they fuse into a moving roar, with accents that fall on the music's own beats. Gems, wounds and warnings sit where the roar is thin, and grow with it.
+
+**Where things are.** `near` and `hits` in `audio.js` read the simulation's particle bursts (16 numbers each) and damage numbers (6 each) by position. If either layout changes, `tests/audio.test.mjs` says so.
 
 ## Changing it
 

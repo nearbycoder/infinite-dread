@@ -50,7 +50,7 @@ export class Game {
   async play() {
     const daily = this.mode === MODE.daily, d = new Date(), seed = daily ? d.getFullYear() * 10000 + d.getMonth() * 100 + d.getDate() : (Math.random() * 2 ** 31) >>> 0, hero = daily ? seed % 8 : this.save.hero
     this.audio.start(); this.state = 'loading'; this.ui.show('wait', '<h1>Walking out</h1>'); await new Promise((r) => setTimeout(r, 30)); await this.world({ seed, hero, mode: this.mode })
-    this.tl = []; this.grow = 0; this.meta = { embers: 0, feats: [] }; this.dead = 0; this.won = false; this.cam.pitch = .6; this.cam.want = 14.5; this.cam.dist = 30; this.stop = 0; this.slow = 0; this.cam.yaw = .6; this.ui.hide(); this.ui.setHud(true); this.ui.last = {}; this.resume(); store(this.save)
+    this.tl = []; this.grow = 0; this.meta = { embers: 0, feats: [] }; this.dead = 0; this.won = false; this.audio.intensity = this.audio.fury = 0; this.cam.pitch = .6; this.cam.want = 14.5; this.cam.dist = 30; this.stop = 0; this.slow = 0; this.cam.yaw = .6; this.ui.hide(); this.ui.setHud(true); this.ui.last = {}; this.resume(); store(this.save)
     if (this.mode === MODE.sandbox) this.population(28)
     for (const f of this.cat.regions[0].foes) this.save.foes[f] = 1; if (!this.save.runs) this.guide = 14; this.ui.banner(this.cat.heroes[hero].title, this.cat.heroes[hero].name, this.cat.heroes[hero].line); if (this.mode === MODE.sandbox) this.openSandbox()
   }
@@ -121,7 +121,7 @@ export class Game {
       if (!h[H.alive]) { this.dead = (this.dead || 0) + raw; this.slow = .5; if (this.dead > 1.9) this.finish(false) } else if (this.mode === MODE.survival && !this.won && h[H.time] >= 1200) { this.finish(true); this.won = true }
       this.ui.hud(h, this.frame, this.cam, raw)
     }
-    const A = this.audio, calm = this.state === 'title' ? .3 : 0; A.intensity += (clamp(Math.log10(1 + h[H.heat]) / 3 + h[H.time] / 2600, 0, 1) - calm - A.intensity) * ease(.6); A.boss = [0, 1, 2].some((k) => h[H.boss + k * 6] >= 0) ? 1 : 0; A.calm = h[H.heat] < 14 ? 1 : 0; A.frame(this.state, h, H, this.cam.yaw, this.won && h[H.alive], this.cat.abilities)
+    const A = this.audio, calm = this.state === 'title' ? .3 : 0; A.intensity += (clamp(Math.log10(1 + h[H.heat]) / 3 + h[H.time] / 2600, 0, 1) - calm - A.intensity) * ease(.6); A.boss = [0, 1, 2].some((k) => h[H.boss + k * 6] >= 0) ? 1 : 0; A.calm = h[H.heat] < 14 ? 1 : 0; A.frame(this.state, h, H, this.cam.yaw, this.won && h[H.alive], this.cat.abilities, raw)
     const p = [h[H.x], h[H.y], h[H.z]], c = performance.now(), still = !live && !this.view && this.state !== 'offer'; if (still) h[H.shake] = 0
     if (this.state === 'title') { this.cam.yaw += raw * .05; this.cam.want = 19 + 5 * Math.sin(this.clock * .13); this.cam.pitch = .33 + .12 * Math.sin(this.clock * .09) }
     const view = this.cam.update(p, this.state === 'play' ? i : null, raw, { sens: this.save.settings.sens, invert: this.save.settings.invert, shake: h[H.shake] * this.save.settings.shake * (this.state === 'title' ? .3 : 1), speed: Math.hypot(h[H.vx], h[H.vz]), vel: [h[H.vx], h[H.vz]], steady: this.state === 'title' ? 0 : this.save.settings.shake, kick: [h[H.kickX], h[H.kickZ]], punch: h[H.punch], focus: h[H.rise] > 0 ? { x: h[H.riseX], z: h[H.riseZ], k: 1 } : null, crowd: this.grow = (this.grow ?? 0) + (clamp(Math.max(h[H.level] / 45, h[H.heat] / 900), 0, 1) - (this.grow ?? 0)) * ease(.3), ground: (x, z) => this.ground(x, z) })
