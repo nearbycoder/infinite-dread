@@ -1,11 +1,13 @@
 /// Pack writer: one GLB per asset family, one glTF mesh per level of detail, named `asset/lod`.
-/// Attributes are interleaved in exactly the 40-byte layout the renderer binds, so the browser
+/// Attributes are interleaved in exactly the 20-byte layout the renderer binds, so the browser
 /// uploads the BIN chunk without touching a vertex.
-///   0  POSITION  f32x3      12 NORMAL  snorm8x4 (KHR_mesh_quantization), 4th byte = material
-///   16 COLOR_0   unorm16x4  24 _RIG    f32x4 (rig tag, pivot xyz)
+///   0  POSITION  unorm16x3  place inside the mesh's own box      6 _MARK  u16  limb * 16 + material
+///   8  _OCT      snorm16x2  normal, folded onto an octahedron   12 COLOR_0 unorm8x4  square roots of colour and glow
+///   16 _PIVOT    10:10:10   what the limb turns about, in the same box
+/// The box travels in each mesh's `extras.box` (corner, size) and as its node's transform. Indices are 16 bits.
 namespace forge
 
-pub const STRIDE: u64 = 40
+pub const STRIDE: u64 = 20
 
 pub struct Pack {
     vtx: std.bytes.Bytes
@@ -15,14 +17,27 @@ pub struct Pack {
     count: u64
     n_acc: u64
     tris: u64
+    boxes: Vec<bloodshot.V3>
 }
 
 pub fn Pack.new() -> Pack {
-    Pack { vtx: std.bytes.Bytes.new(), idx: std.bytes.Bytes.new(), meshes: std.bytes.Bytes.new(), acc: std.bytes.Bytes.new(), count: 0, n_acc: 0, tris: 0 }
+    Pack { vtx: std.bytes.Bytes.new(), idx: std.bytes.Bytes.new(), meshes: std.bytes.Bytes.new(), acc: std.bytes.Bytes.new(), count: 0, n_acc: 0, tris: 0, boxes: [] }
 }
 
-priv fn snorm(x: f32) -> u8 { (std.f32.clamp(x, -1.0, 1.0) * 127.0).to_i32().to_u8() }
-priv fn unorm(x: f32) -> u16 { (std.f32.clamp(x, 0.0, 1.0) * 65535.0).to_u32().to_u16() }
+/// Where `x` lies between `lo` and `lo + size`, in `steps` steps.
+priv fn within(x: f32, lo: f32, size: f32, steps: f32) -> u32 { (std.f32.clamp((x - lo) / size, 0.0, 1.0) * steps + 0.5).to_u32() }
+priv fn snorm16(x: f32) -> u16 { let v = std.f32.clamp(x, -1.0, 1.0) * 32767.0; (if v < 0.0 { v - 0.5 } else { v + 0.5 }).to_i32().to_u16() }
+/// Eyes see dark steps better than bright ones, so eight bits go further on the square root.
+priv fn root8(x: f32) -> u8 { (std.f32.sqrt(std.f32.clamp(x, 0.0, 1.0)) * 255.0 + 0.5).to_u32().to_u8() }
+
+/// A direction as a point on an unfolded octahedron.
+priv fn fold(n: bloodshot.V3) -> (f32, f32) {
+    let l = std.f32.max(std.f32.abs(n.x) + std.f32.abs(n.y) + std.f32.abs(n.z), 0.000001)
+    let x = n.x / l
+    let y = n.y / l
+    if n.z >= 0.0 { return (x, y) }
+    ((1.0 - std.f32.abs(y)) * (if x >= 0.0 { 1.0 } else { -1.0 }), (1.0 - std.f32.abs(x)) * (if y >= 0.0 { 1.0 } else { -1.0 }))
+}
 
 priv fn accessor(mut p: Pack, view: u64, off: u64, comp: u64, norm: bool, kind: str, count: u64, extra: str) -> u64 {
     if p.n_acc > 0 { p.acc.push_byte(',') }
@@ -37,29 +52,41 @@ pub fn Pack.add(mut p: Pack, name: str, k: Kit) {
     let base = p.vtx.len()
     let first = p.idx.len()
     let n = k.m.positions.len()
+    assert(n < 65536) // an index is 16 bits
+    // One box holds the vertices and the pivots they turn about.
+    let lo = v(1000000.0, 1000000.0, 1000000.0)
+    let hi = v(-1000000.0, -1000000.0, -1000000.0)
+    for i in 0..n {
+        for q in [k.m.positions[i], v(k.rig[i * 4 + 1], k.rig[i * 4 + 2], k.rig[i * 4 + 3])] {
+            lo = v(std.f32.min(lo.x, q.x), std.f32.min(lo.y, q.y), std.f32.min(lo.z, q.z))
+            hi = v(std.f32.max(hi.x, q.x), std.f32.max(hi.y, q.y), std.f32.max(hi.z, q.z))
+        }
+    }
+    let size = v(std.f32.max(hi.x - lo.x, 0.0001), std.f32.max(hi.y - lo.y, 0.0001), std.f32.max(hi.z - lo.z, 0.0001))
     for i in 0..n {
         let q = k.m.positions[i]
-        let u = k.m.normals[i]
-        p.vtx.push_u32_le(q.x.to_bits())
-        p.vtx.push_u32_le(q.y.to_bits())
-        p.vtx.push_u32_le(q.z.to_bits())
-        p.vtx.push_byte(snorm(u.x))
-        p.vtx.push_byte(snorm(u.y))
-        p.vtx.push_byte(snorm(u.z))
-        p.vtx.push_byte(k.mats[i].to_u8())
-        for j in 0..4 { p.vtx.push_u16_le(unorm(k.col[i * 4 + j])) }
-        for j in 0..4 { p.vtx.push_u32_le(k.rig[i * 4 + j].to_bits()) }
+        p.vtx.push_u16_le(within(q.x, lo.x, size.x, 65535.0).to_u16())
+        p.vtx.push_u16_le(within(q.y, lo.y, size.y, 65535.0).to_u16())
+        p.vtx.push_u16_le(within(q.z, lo.z, size.z, 65535.0).to_u16())
+        p.vtx.push_u16_le((k.rig[i * 4].to_u32() * 16u32 + k.mats[i]).to_u16())
+        let e = fold(k.m.normals[i])
+        p.vtx.push_u16_le(snorm16(e.0))
+        p.vtx.push_u16_le(snorm16(e.1))
+        for j in 0..4 { p.vtx.push_byte(root8(k.col[i * 4 + j])) }
+        p.vtx.push_u32_le(within(k.rig[i * 4 + 1], lo.x, size.x, 1023.0) | (within(k.rig[i * 4 + 2], lo.y, size.y, 1023.0) << 10u32) | (within(k.rig[i * 4 + 3], lo.z, size.z, 1023.0) << 20u32))
     }
-    for i in k.m.indices { p.idx.push_u32_le(i) }
-    let b = bloodshot.mesh_bounds(k.m)
-    let bounds = ",\"min\":[${b.0.x},${b.0.y},${b.0.z}],\"max\":[${b.1.x},${b.1.y},${b.1.z}]"
-    let a_pos = accessor(mut p, 0, base, 5126, false, "VEC3", n, bounds)
-    let a_nrm = accessor(mut p, 0, base + 12, 5120, true, "VEC3", n, "")
-    let a_col = accessor(mut p, 0, base + 16, 5123, true, "VEC4", n, "")
-    let a_rig = accessor(mut p, 0, base + 24, 5126, false, "VEC4", n, "")
-    let a_idx = accessor(mut p, 1, first, 5125, false, "SCALAR", k.m.indices.len(), "")
+    for i in k.m.indices { p.idx.push_u16_le(i.to_u16()) }
+    if k.m.indices.len() % 2 == 1 { p.idx.push_u16_le(0u16) }
+    let a_pos = accessor(mut p, 0, base, 5123, true, "VEC3", n, ",\"min\":[0,0,0],\"max\":[65535,65535,65535]")
+    let a_mark = accessor(mut p, 0, base + 6, 5123, false, "SCALAR", n, "")
+    let a_oct = accessor(mut p, 0, base + 8, 5122, true, "VEC2", n, "")
+    let a_col = accessor(mut p, 0, base + 12, 5121, true, "VEC4", n, "")
+    let a_piv = accessor(mut p, 0, base + 16, 5125, false, "SCALAR", n, "")
+    let a_idx = accessor(mut p, 1, first, 5123, false, "SCALAR", k.m.indices.len(), "")
     if p.count > 0 { p.meshes.push_byte(',') }
-    p.meshes.push_str("{\"name\":\"${name}/${k.lod}\",\"primitives\":[{\"attributes\":{\"POSITION\":${a_pos},\"NORMAL\":${a_nrm},\"COLOR_0\":${a_col},\"_RIG\":${a_rig}},\"indices\":${a_idx},\"material\":0}]}")
+    p.meshes.push_str("{\"name\":\"${name}/${k.lod}\",\"primitives\":[{\"attributes\":{\"POSITION\":${a_pos},\"_MARK\":${a_mark},\"_OCT\":${a_oct},\"COLOR_0\":${a_col},\"_PIVOT\":${a_piv}},\"indices\":${a_idx},\"material\":0}],\"extras\":{\"box\":[${lo.x},${lo.y},${lo.z},${size.x},${size.y},${size.z}]}}")
+    p.boxes.push(lo)
+    p.boxes.push(size)
     p.count += 1
     p.tris += k.m.indices.len() / 3
 }
@@ -80,7 +107,12 @@ pub fn Pack.finish(p: Pack) -> std.bytes.Bytes {
     j.push_str("],\"nodes\":[")
     for i in 0..p.count {
         if i > 0 { j.push_byte(',') }
-        j.push_str("{\"mesh\":${i},\"translation\":[${(i / 3 % 8) * 6},0,${(i / 24) * 6 + (i % 3) * 200}]}")
+        // Laid out in rows for anyone who opens the file in a viewer.
+        let lo = p.boxes[i * 2]
+        let size = p.boxes[i * 2 + 1]
+        let x = lo.x + (i / 3 % 8).to_f32() * 6.0
+        let z = lo.z + ((i / 24) * 6 + (i % 3) * 200).to_f32()
+        j.push_str("{\"mesh\":${i},\"translation\":[${x},${lo.y},${z}],\"scale\":[${size.x},${size.y},${size.z}]}")
     }
     j.push_str("],\"scenes\":[{\"nodes\":[")
     for i in 0..p.count {

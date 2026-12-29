@@ -8,7 +8,7 @@ try {
   await p.eval(`window.B=''`); const b64 = b.toString('base64'); for (let i = 0; i < b64.length; i += 4e6) await p.eval(`B+=${JSON.stringify(b64.slice(i, i + 4e6))};0`)
   const r = await p.eval(`(async()=>{const {packMeshes}=await import('/src/assets.js');const u=Uint8Array.from(atob(B),c=>c.charCodeAt(0)),m=packMeshes([u]),R=D.R,d=R.dev;const up=(a,us)=>{const b=d.createBuffer({size:(a.byteLength+3)&~3,usage:us|8});d.queue.writeBuffer(b,0,a);return b};R.vb=up(m.verts,32);R.ib=up(m.idx,16);const T=m.table;R.table=Array.from({length:294},(_,i)=>T[i]??T[0]);
    const want=${JSON.stringify(names)},all=[];for(let i=0;i<T.length/3;i++){const nm=m.names[i*3].split('/')[0];if(!want.length||want.includes(nm))all.push(i)}
-   const box=(i)=>{const t=T[i*3],f=new Float32Array(m.verts.buffer),x=new Uint32Array(m.idx.buffer);let hi=0,w=0;for(let k=0;k<t.count;k++){const v=(x[t.first+k]+t.base)*10;hi=Math.max(hi,f[v+1]);w=Math.max(w,Math.hypot(f[v],f[v+2]))}return[hi,w]};
+   const box=(i)=>[T[i*3].tall,T[i*3].wide];
    const h=D.s.hud(),X=h[D.H.x]+${E.X ?? 6},Z=h[D.H.z]+${E.Z ?? 9};D.step(2);const g=(x,z)=>{const a=D.s.f32(D.s.far[0]);const u=(x+2048)/8,v=(z+2048)/8,i=u|0,j=v|0,fx=u-i,fy=v-j,q=(a,b)=>D.s.f32(D.s.far[0])[b*512+a];return (q(i,j)*(1-fx)+q(i+1,j)*fx)*(1-fy)+(q(i,j+1)*(1-fx)+q(i+1,j+1)*fx)*fy};
    const B0=all.map(box),cell=${E.S ?? 0}||Math.max(...B0.map(b=>Math.max(b[0]*.9,b[1]*1.7))),C=Math.min(${cols},all.length),rows=Math.ceil(all.length/C),inst=[],bins=new Uint32Array(1176);const y0=g(X,Z)+.02;
    all.forEach((i,k)=>{const c=k%C,r=k/C|0;inst.push(X+(c-(C-1)/2)*cell,y0+(rows-1-r)*cell*1.15,Z,${E.YAW ?? .45},1,${E.PH ?? .9},0,0,10,0,0,${E.GO ?? .5});for(const q of [i*3+${lod},294+i*3+1]){bins[q*2]=k;bins[q*2+1]=1}});
