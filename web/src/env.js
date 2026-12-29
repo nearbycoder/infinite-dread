@@ -20,8 +20,8 @@ export function mood(h, H, clock, st, k = 0.02) {
   const t = ((h[H.time] / DAY) + 0.35) % 1, el = Math.sin(t * 6.283), night = smooth(0.05, -0.45, el), dusk = smooth(0.50, 0.02, Math.abs(el - 0.02))
   let [top, low, sunCol, amb] = [0, 1, 2, 3].map((c) => mix3(mixAll((p) => p.day[c]), mixAll((p) => p.night[c]), night)); const sea = mixAll((p) => p.sea), grade = mixAll((p) => p.grade), fogD = one('fog')
   st.eclipse = lerp(st.eclipse ?? 0, h[H.event] === 3 ? 1 : 0, k); const ec = st.eclipse
-  // High at noon and midnight, low and red as one hands over to the other.
-  const az = 2.3 + t * 1.6, elev = 0.27 + 0.50 * Math.abs(el), warm = dusk * (1 - ec)
+  // High at noon and midnight, low and red as one hands over to the other. Swings across and back, so no moment is a jump.
+  const az = 3.1 + 0.8 * Math.cos(t * 6.2832 - 0.323), elev = 0.27 + 0.50 * Math.abs(el), warm = dusk * (1 - ec)
   sunCol = mix3(sunCol, [sunCol[0] * 1.02 + .25, sunCol[1] * .58, sunCol[2] * .30], warm * .85); low = mix3(low, [low[0] * .85 + .22, low[1] * .62 + .035, low[2] * .72 + .03], warm * .8); top = mix3(top, [top[0] * .75 + .035, top[1] * .55, top[2] * .8 + .03], warm * .6); amb = mix3(amb, [amb[0] * .90 + .03, amb[1] * .78, amb[2] * .95], warm * .6)
   sunCol = mix3(sunCol, [2.3, .34, .18], ec * .85); top = mix3(top, [.06, .0, .012], ec * .9); low = mix3(low, [.52, .06, .035], ec * .85); amb = mix3(amb, [.30, .15, .18], ec * .8)
   const dread = clamp(h[H.time] / 1300 + h[H.foes] / 40000, 0, 1)
