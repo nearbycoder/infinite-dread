@@ -19,7 +19,13 @@ mkdir -p "$BS/forge"
 rsync -a --delete "$ROOT/forge/" "$BS/forge/"
 [ -x /opt/homebrew/opt/llvm@22/bin/clang ] && export BLOOD_CC="${BLOOD_CC:-/opt/homebrew/opt/llvm@22/bin/clang}"
 BLOOD="$(ls -d "$BS"/.toolchain/blood-*/bin/blood | head -1)"
-(set +e; cd "$BS"; "$BLOOD" build forge.main -o "$ROOT/.toolchain/forge" 2>&1 | grep -v '^ok' | head -"${L:-60}"; exit "${PIPESTATUS[0]}")
+# Compiling waits in a queue shared by every Blood build on the machine, so only do it when the source changed.
+KEY="$REV $(cd "$ROOT/forge" && cat *.blood | shasum | cut -d' ' -f1)"
+if [ ! -x "$ROOT/.toolchain/forge" ] || [ "$(cat "$ROOT/.toolchain/forge.key" 2>/dev/null)" != "$KEY" ]; then
+  rm -f "$ROOT/.toolchain/forge.key"
+  (set +e; cd "$BS"; "$BLOOD" build forge.main -o "$ROOT/.toolchain/forge" 2>&1 | grep -v '^ok' | head -"${L:-60}"; exit "${PIPESTATUS[0]}")
+  echo "$KEY" > "$ROOT/.toolchain/forge.key"
+fi
 [ -z "${FORGE_ONLY_BUILD:-}" ] || exit 0
 OUT="${1:-$ROOT/web/assets}"
 # Each pack is independent and deterministic, so sculpt them side by side.

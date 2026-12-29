@@ -4,7 +4,7 @@ struct V { @builtin(position) pos: vec4f, @location(0) p: vec3f }
   var o: V; o.p = vec3f(c.x, 0.0, c.y); o.pos = F.vp * vec4f(o.p, 1.0); return o;
 }
 @fragment fn fs(v: V) -> @location(0) vec4f {
-  IG = ign(v.pos.xy); let depth = -height(v.p.xz); let t = F.eye.w; let d = distance(v.p, F.eye.xyz); let xz = v.p.xz; let ddx = dpdx(xz); let ddy = dpdy(xz);
+  let depth = -height(v.p.xz); let t = F.eye.w; let d = distance(v.p, F.eye.xyz); let xz = v.p.xz; let ddx = dpdx(xz); let ddy = dpdy(xz);
   if (depth < -0.02) { discard; }
   // Four trains of ripples from one baked map.
   var w = vec2f(0); var foamN = 0.0;

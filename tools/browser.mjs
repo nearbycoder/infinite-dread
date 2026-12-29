@@ -9,7 +9,9 @@ export async function open(urlPath, { width = 1600, height = 900 } = {}) {
   const server = await serve(0);
   const port = server.address().port;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dread-chrome-'));
-  const proc = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--autoplay-policy=no-user-gesture-required', ...(process.env.VSYNC ? [] : ['--disable-frame-rate-limit']), '--mute-audio', `--window-size=${width},${height}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  // A shell stands between us and Chrome and takes it down when this process goes, even if we are killed outright.
+  const leash = 'trap "" HUP; "$@" & c=$!; trap "kill $c" TERM INT; while kill -0 '+process.pid+' 2>/dev/null && kill -0 $c 2>/dev/null; do sleep 1; done; kill $c 2>/dev/null; wait $c 2>/dev/null; rm -rf "'+dir+'"';
+  const proc = spawn('/bin/sh', ['-c', leash, 'sh', CHROME, '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--autoplay-policy=no-user-gesture-required', ...(process.env.VSYNC ? [] : ['--disable-frame-rate-limit']), '--mute-audio', `--window-size=${width},${height}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const ws = await new Promise((ok, no) => {
     let buf = '';
     proc.stderr.on('data', (d) => { buf += d; const m = buf.match(/ws:\/\/\S+/); if (m) ok(m[0]); });
