@@ -84,12 +84,13 @@ fn cover(h0: f32, h1: f32, w: f32) -> f32 { return smoothstep(-0.10, 0.10, w * 1
   if (s.w > 0.12 && laid > 0.38) {
     let q = xz * 1.18 + (vec2f(vnoise(xz * 0.21), vnoise(xz * 0.21 + 31.0)) - 0.5) * 2.6; let c0 = floor(q); var f1 = 9.0; var f2 = 9.0; var id = vec2f(0); var to = vec2f(0);
     for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let c = c0 + vec2f(f32(x), f32(y)); let o = c + 0.5 + (hash22(c) - 0.5) * 0.78 - q; let e = hash2(c + 19.0) * 0.22; let dd = max(abs(o.x) * 0.92 + abs(o.y) * 0.22, abs(o.y) * 0.92 + abs(o.x) * 0.22) + e; if (dd < f1) { f2 = f1; f1 = dd; id = c; to = o; } else if (dd < f2) { f2 = dd; } } }
-    let keep = smoothstep(0.72, 0.80, laid + (hash2(id) - 0.5) * 0.34 + W.b.z * 0.24); let off = 1.0 - smoothstep(70.0, 190.0, d); cob = keep * off;
+    let keep = smoothstep(0.84, 0.92, laid + (hash2(id) - 0.5) * 0.34 + W.b.z * 0.36); let off = 1.0 - smoothstep(70.0, 190.0, d); cob = keep * off;
     let st = tex(xz * 0.62 + hash22(id) * 7.0, dx.xz * 0.62, dy.xz * 0.62, 4); let worn = f2 - f1 + (st.w - 0.5) * 0.06;
-    let gap = smoothstep(0.015, 0.13, worn); let tone = 0.60 + 0.46 * hash2(id + 3.0); let moss = smoothstep(0.42, 0.66, broad + (1.0 - gap) * 0.22 - 0.06) * (1.0 - W.b.z) * (1.0 - W.a.w);
-    let face = alb * tone * mix(vec3f(0.86, 0.93, 1.08), vec3f(1.10, 0.98, 0.86), hash2(id + 8.0)) * (0.58 + 0.70 * st.w); let joint = mix(alb * 0.22, vec3f(0.040, 0.062, 0.018), moss);
+    let blown = smoothstep(0.50, 0.74, dab * 0.75 + broad * 0.35) * (1.0 - W.b.z * 0.7); let gap = mix(smoothstep(0.015, 0.13, worn), 1.0, max(blown * 0.75, 0.45 * smoothstep(22.0, 80.0, d))); let tone = mix(0.70 + 0.30 * hash2(id + 3.0), 0.86, blown * 0.8); // earth blown over the stones hides their joints
+     let moss = smoothstep(0.42, 0.66, broad + (1.0 - gap) * 0.22 - 0.06) * (1.0 - W.b.z) * (1.0 - W.a.w);
+    let face = alb * tone * mix(vec3f(0.86, 0.93, 1.08), vec3f(1.10, 0.98, 0.86), hash2(id + 8.0)) * (0.58 + 0.70 * st.w); let joint = mix(alb * 0.30, vec3f(0.046, 0.066, 0.022), moss);
     S.alb = mix(S.alb, mix(joint, mix(face, face * vec3f(0.62, 0.86, 0.50), moss * smoothstep(0.40, 0.62, 1.0 - st.w) * 0.8), gap), cob); let sn = st.xy * 2.0 - 1.0; let lean = (hash22(id + 9.0) - 0.5) * 0.16 - to * 0.85 * (1.0 - smoothstep(0.05, 0.26, worn));
-    tilt = mix(tilt, vec3f(lean.x + sn.x * 0.8, 0.0, lean.y + sn.y * 0.8), cob); h = mix(h, mix(0.05, 0.45 + st.w * 0.4, gap), cob); rough = mix(rough, mix(0.95, 0.58 + 0.25 * st.z * (1.0 - hash2(id + 4.0) * 0.5), gap), cob); gloom *= 1.0 - cob;
+    tilt = mix(tilt, vec3f(lean.x + sn.x * 0.8, 0.0, lean.y + sn.y * 0.8) * (1.0 - 0.65 * blown), cob); h = mix(h, mix(0.05, 0.45 + st.w * 0.4, gap), cob); rough = mix(rough, mix(0.95, 0.58 + 0.25 * st.z * (1.0 - hash2(id + 4.0) * 0.5), gap), cob); gloom *= 1.0 - cob;
   }
   S.alb *= mix(1.0, 0.50 + 0.98 * h, 0.35 + 0.65 * near); S.ao = mix(1.0, 0.5 + 0.5 * smoothstep(0.05, 0.5, h), near) * W.c.z;
   // Standing water: the low spots of flat ground hold a thin mirror. More in the wet lands, none where it burns.
