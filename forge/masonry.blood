@@ -1,0 +1,496 @@
+/// Masonry: the small, human-sized things that make a huge thing look huge. Towers, houses, lit
+/// windows, chains, ladders, flags and people, laid down as plain triangles because at this size
+/// the clay cannot hold them. Everything is built on a `Site`, so a street can hang off a spider.
+namespace forge
+
+/// An origin and three axes to build along: x right, y up, z out of the front.
+@derive(Copy)
+pub struct Site { o: bloodshot.V3, x: bloodshot.V3, y: bloodshot.V3, z: bloodshot.V3 }
+
+@inline pub fn sn(a: f32) -> f32 { std.f32.sin(a) }
+@inline pub fn cs(a: f32) -> f32 { std.f32.cos(a) }
+/// The same number for the same question at every level of detail, unlike `Kit.rnd`.
+pub fn dice(i: u64, j: u64 = 0) -> f32 { let s = sn(i.to_f32() * 12.9898 + j.to_f32() * 78.233 + 1.3) * 437.585; s - std.f32.floor(s) }
+pub fn between(a: f32, b: f32, i: u64, j: u64 = 0) -> f32 { a + (b - a) * dice(i, j) }
+
+pub fn site(o: bloodshot.V3, yaw: f32 = 0.0, pitch: f32 = 0.0, roll: f32 = 0.0) -> Site {
+    Site { o: o, x: spun(v(1.0, 0.0, 0.0), pitch, yaw, roll), y: spun(v(0.0, 1.0, 0.0), pitch, yaw, roll), z: spun(v(0.0, 0.0, 1.0), pitch, yaw, roll) }
+}
+/// Upright on a slope whose normal is `up`, facing `yaw`.
+pub fn stand(o: bloodshot.V3, up: bloodshot.V3, yaw: f32) -> Site {
+    let y = up.unit()
+    let x = y.cross(v(sn(yaw), 0.0001, cs(yaw))).unit()
+    Site { o: o, x: x, y: y, z: x.cross(y) }
+}
+pub fn Site.at(s: Site, x: f32, y: f32, z: f32) -> bloodshot.V3 { s.o.add(s.x.mul(x)).add(s.y.mul(y)).add(s.z.mul(z)) }
+pub fn Site.dir(s: Site, d: bloodshot.V3) -> bloodshot.V3 { s.x.mul(d.x).add(s.y.mul(d.y)).add(s.z.mul(d.z)) }
+/// A site inside a site.
+pub fn Site.on(s: Site, x: f32, y: f32, z: f32, yaw: f32 = 0.0, pitch: f32 = 0.0, roll: f32 = 0.0) -> Site {
+    let l = site(v(0.0, 0.0, 0.0), yaw, pitch, roll)
+    Site { o: s.at(x, y, z), x: s.dir(l.x), y: s.dir(l.y), z: s.dir(l.z) }
+}
+
+/// Four corners, anticlockwise from outside, sharing one normal.
+pub fn plane(mut m: bloodshot.Mesh3D, a: bloodshot.V3, b: bloodshot.V3, c: bloodshot.V3, d: bloodshot.V3) {
+    let n = c.sub(a).cross(d.sub(b))
+    if n.length() < 0.0000000001 { return }
+    let u = n.unit()
+    let i = m.positions.len()
+    m.vertex(a, u, 0.0, 0.0)
+    m.vertex(b, u, 0.0, 0.0)
+    m.vertex(c, u, 0.0, 0.0)
+    m.vertex(d, u, 0.0, 0.0)
+    m.triangle(i, i + 1, i + 2)
+    m.triangle(i, i + 2, i + 3)
+}
+pub fn Kit.lay(mut k: Kit, f: bloodshot.Mesh3D) { k.m.push_mesh(f, bloodshot.Transform3D {}); k.seal() }
+/// A flat shape with any outline.
+pub fn Kit.pane(mut k: Kit, pts: [bloodshot.V3]) {
+    let f = bloodshot.Mesh3D {}
+    let u = pts[1].sub(pts[0]).cross(pts[2].sub(pts[0])).unit()
+    for p in pts { f.vertex(p, u, 0.0, 0.0) }
+    for i in 1..pts.len() - 1 { f.triangle(0, i, i + 1) }
+    k.lay(f)
+}
+/// Ink that differs a little from stone to stone.
+pub fn Kit.tone(mut k: Kit, c: u32, mat: u32, i: u64, spread: f32 = 0.16) { k.ink(c, mat); k.paint = k.paint.mul(1.0 + spread * (dice(i, 7) * 2.0 - 1.0)) }
+
+/// A block standing on (x, y, z): `w` by `d` at the foot, `tw` by `td` at the top.
+pub fn Kit.mass(mut k: Kit, s: Site, x: f32, y: f32, z: f32, w: f32, h: f32, d: f32, tw: f32 = -1.0, td: f32 = -1.0, foot: bool = true) {
+    let W = w * 0.5
+    let D = d * 0.5
+    let U = if tw < 0.0 { W } else { tw * 0.5 }
+    let V = if td < 0.0 { D } else { td * 0.5 }
+    let p: [bloodshot.V3; 8] = [s.at(x - W, y, z + D), s.at(x + W, y, z + D), s.at(x + W, y, z - D), s.at(x - W, y, z - D), s.at(x - U, y + h, z + V), s.at(x + U, y + h, z + V), s.at(x + U, y + h, z - V), s.at(x - U, y + h, z - V)]
+    let f = bloodshot.Mesh3D {}
+    for i in 0..4 { let j = (i + 1) % 4; plane(mut f, p[i], p[j], p[j + 4], p[i + 4]) }
+    plane(mut f, p[4], p[5], p[6], p[7])
+    if foot { plane(mut f, p[3], p[2], p[1], p[0]) }
+    k.lay(f)
+}
+/// A block whose underside nobody will see.
+pub fn Kit.stub(mut k: Kit, s: Site, x: f32, y: f32, z: f32, w: f32, h: f32, d: f32, tw: f32 = -1.0, td: f32 = -1.0) { k.mass(s, x, y, z, w, h, d, tw, td, false) }
+/// An iron hoop round a limb that runs along `axis`.
+pub fn Kit.band(mut k: Kit, c: bloodshot.V3, axis: bloodshot.V3, r: f32, h: f32, n: u64 = 10) { if k.fine() { k.drum(stand(c, axis, 0.3), h * -0.5, h, r, r, n); k.drum(stand(c, axis, 0.3), h * 0.5, 0.0, r, r * 0.8, n); k.drum(stand(c, axis, 0.3), h * -0.5, 0.0, r * 0.8, r, n) } }
+/// Round wall or tapering tube standing on a site. `lid` closes the top.
+pub fn Kit.drum(mut k: Kit, s: Site, y: f32, h: f32, r0: f32, r1: f32, n: u64 = 12, lid: bool = false) {
+    let m = if k.fine() { n } else if k.mid() { std.num.max(5u64, n * 6 / 10) } else { 4u64 }
+    let f = bloodshot.Mesh3D {}
+    let slope = (r0 - r1) / std.f32.max(0.0001, std.f32.abs(h))
+    for i in 0..m + 1 {
+        let a = i.to_f32() * 6.2832 / m.to_f32()
+        let u = s.dir(v(sn(a), slope, cs(a))).unit()
+        f.vertex(s.at(sn(a) * r0, y, cs(a) * r0), u, 0.0, 0.0)
+        f.vertex(s.at(sn(a) * r1, y + h, cs(a) * r1), u, 0.0, 0.0)
+    }
+    for i in 0..m { let a = i * 2; f.triangle(a, a + 2, a + 3); f.triangle(a, a + 3, a + 1) }
+    if lid { let c = f.positions.len(); f.vertex(s.at(0.0, y + h, 0.0), s.y, 0.0, 0.0); for i in 0..m + 1 { let a = i.to_f32() * 6.2832 / m.to_f32(); f.vertex(s.at(sn(a) * r1, y + h, cs(a) * r1), s.y, 0.0, 0.0) }; for i in 0..m { f.triangle(c, c + 1 + i, c + 2 + i) } }
+    k.lay(f)
+}
+/// A slated spire with bell-cast eaves: one flat face to each side.
+pub fn Kit.spire_roof(mut k: Kit, s: Site, y: f32, r: f32, h: f32, n: u64 = 8) {
+    let m = if k.mid() { n } else { 4u64 }
+    let f = bloodshot.Mesh3D {}
+    for i in 0..m {
+        let a = (i.to_f32() - 0.5) * 6.2832 / m.to_f32()
+        let b = (i.to_f32() + 0.5) * 6.2832 / m.to_f32()
+        let e0 = s.at(sn(a) * r * 1.12, y - h * 0.05, cs(a) * r * 1.12)
+        let e1 = s.at(sn(b) * r * 1.12, y - h * 0.05, cs(b) * r * 1.12)
+        let u0 = s.at(sn(a) * r * 0.72, y + h * 0.18, cs(a) * r * 0.72)
+        let u1 = s.at(sn(b) * r * 0.72, y + h * 0.18, cs(b) * r * 0.72)
+        plane(mut f, e0, e1, u1, u0)
+        flat_tri(mut f, u0, u1, s.at(0.0, y + h, 0.0))
+        if k.mid() { flat_tri(mut f, e1, e0, s.at(0.0, y, 0.0)) }
+    }
+    k.lay(f)
+}
+/// A straight bar or rope, round enough for its size.
+pub fn Kit.rod(mut k: Kit, a: bloodshot.V3, b: bloodshot.V3, r0: f32, r1: f32 = -1.0, n: u64 = 4) {
+    let up = b.sub(a)
+    if up.length() < 0.00001 { return }
+    let y = up.unit()
+    let x = (if std.f32.abs(y.y) > 0.9 { v(1.0, 0.0, 0.0) } else { v(0.0, 1.0, 0.0) }).cross(y).unit()
+    let z = x.cross(y)
+    let e = if r1 < 0.0 { r0 } else { r1 }
+    let m = if k.fine() { n } else { 3u64 }
+    let f = bloodshot.Mesh3D {}
+    for i in 0..m + 1 { let t = i.to_f32() * 6.2832 / m.to_f32(); let u = x.mul(sn(t)).add(z.mul(cs(t))); f.vertex(a.add(u.mul(r0)), u, 0.0, 0.0); f.vertex(b.add(u.mul(e)), u, 0.0, 0.0) }
+    for i in 0..m { let q = i * 2; f.triangle(q, q + 2, q + 3); f.triangle(q, q + 3, q + 1) }
+    k.lay(f)
+}
+pub fn sagging(a: bloodshot.V3, b: bloodshot.V3, sag: f32, t: f32) -> bloodshot.V3 { let p = mixv(a, b, t); v(p.x, p.y - sag * 4.0 * t * (1.0 - t), p.z) }
+/// A rope, root or cable with some slack in it.
+pub fn Kit.rope(mut k: Kit, a: bloodshot.V3, b: bloodshot.V3, sag: f32, r0: f32, r1: f32 = -1.0, n: u64 = 6, sides: u64 = 4) {
+    let m = k.by(n, std.num.max(2u64, n / 2), 2)
+    let e = if r1 < 0.0 { r0 } else { r1 }
+    for i in 0..m { let t = i.to_f32() / m.to_f32(); let u = (i + 1).to_f32() / m.to_f32(); k.rod(sagging(a, b, sag, t), sagging(a, b, sag, u), std.f32.lerp(r0, e, t), std.f32.lerp(r0, e, u), sides) }
+}
+/// Real links, each turned a quarter from the last. `r` is half the width of one.
+pub fn Kit.links(mut k: Kit, a: bloodshot.V3, b: bloodshot.V3, sag: f32, r: f32) {
+    if !k.fine() { k.rope(a, b, sag, r * 0.75, r * 0.75, 6, 3); return }
+    let n = std.num.max(2u64, (b.sub(a).length() * (1.0 + sag * 0.6) / (r * 2.75)).to_u64())
+    for i in 0..n {
+        let t = (i.to_f32() + 0.5) / n.to_f32()
+        let c = sagging(a, b, sag, t)
+        let d = sagging(a, b, sag, t + 0.02).sub(sagging(a, b, sag, t - 0.02)).unit()
+        let s0 = (if std.f32.abs(d.y) > 0.9 { v(1.0, 0.0, 0.3) } else { v(0.0, 1.0, 0.0) }).cross(d).unit()
+        let w = if i % 2 == 0 { s0 } else { s0.cross(d).unit() }
+        let u = w.cross(d)
+        let f = bloodshot.Mesh3D {}
+        // Small links are bent strap; big ones are round bar.
+        let bar: u64 = if r > 0.024 { 3 } else { 2 }
+        for j in 0..7 {
+            let q = j.to_f32() * 1.0472
+            let o = d.mul(cs(q) * 1.75).add(w.mul(sn(q)))
+            for h in 0..bar + 1 { let e = h.to_f32() * (if bar == 3 { 2.0944 } else { 3.1416 }) + 1.5708; let m = o.unit().mul(cs(e)).add(u.mul(sn(e))); f.vertex(c.add(o.mul(r)).add(m.mul(r * 0.36)), if bar == 3 { m } else { o.unit() }, 0.0, 0.0) }
+        }
+        let turn = if bar == 3 { 3u64 } else { 1u64 }
+        for j in 0..6 { for h in 0..turn { let p = j * (bar + 1) + h; f.triangle(p, p + 1, p + bar + 2); f.triangle(p, p + bar + 2, p + bar + 1) } }
+        k.lay(f)
+    }
+}
+/// An eight-sided bead: lamps, rivets, heads.
+pub fn Kit.bead(mut k: Kit, c: bloodshot.V3, r: f32, tall: f32 = -1.0) {
+    let h = if tall < 0.0 { r } else { tall }
+    let f = bloodshot.Mesh3D {}
+    for i in 0..4 { let a = i.to_f32() * 1.5708; let b = a + 1.5708; let p = v(c.x + sn(a) * r, c.y, c.z + cs(a) * r); let q = v(c.x + sn(b) * r, c.y, c.z + cs(b) * r); flat_tri(mut f, p, q, v(c.x, c.y + h, c.z)); flat_tri(mut f, q, p, v(c.x, c.y - h, c.z)) }
+    k.lay(f)
+}
+/// A lantern: a flame in a cage, hung from `c`.
+pub fn Kit.lantern(mut k: Kit, c: bloodshot.V3, r: f32, glow: u32) {
+    k.lit(glow, 1.0)
+    k.bead(v(c.x, c.y - r * 2.2, c.z), r, r * 1.35)
+    if !k.fine() { return }
+    k.ink(0x1c1814, STEEL)
+    let s = site(v(c.x, c.y - r * 3.9, c.z))
+    k.drum(s, r * 3.0, r * 0.9, r * 1.4, 0.0, 5)
+    for i in 0..3 { let a = i.to_f32() * 2.0944 + 0.6; k.rod(s.at(sn(a) * r * 1.05, 0.0, cs(a) * r * 1.05), s.at(sn(a) * r * 1.05, r * 3.0, cs(a) * r * 1.05), r * 0.13, -1.0, 3) }
+}
+
+/// A pointed window looking out along the site's z. `w` is the glass; the frame is wider.
+pub fn Kit.window(mut k: Kit, s: Site, w: f32, h: f32, glass: u32, glow: f32, trim: u32) {
+    if k.fine() {
+        k.ink(trim, STONE)
+        k.stub(s, 0.0, -h * 0.60, 0.0, w * 1.9, h * 0.10, w * 0.75)
+        let f = bloodshot.Mesh3D {}
+        for i in 0..2 {
+            let q = side(i)
+            let o = [s.at(q * w * 0.86, -h * 0.5, w * 0.30), s.at(q * w * 0.5, -h * 0.5, w * 0.30), s.at(q * w * 0.5, h * 0.22, w * 0.30), s.at(0.0, h * 0.50, w * 0.30), s.at(0.0, h * 0.74, w * 0.30), s.at(q * w * 0.86, h * 0.27, w * 0.30)]
+            for j in 0..2 { let e = if j == 0 { [0u64, 1u64, 2u64, 5u64] } else { [5u64, 2u64, 3u64, 4u64] }; if q < 0.0 { plane(mut f, o[e[0]], o[e[1]], o[e[2]], o[e[3]]) } else { plane(mut f, o[e[3]], o[e[2]], o[e[1]], o[e[0]]) } }
+        }
+        k.lay(f)
+    }
+    if glow > 0.0 { k.lit(glass, glow) } else { k.ink(0x0b0c12, GLASS) }
+    let z = w * 0.12
+    if k.mid() { k.pane([s.at(-w * 0.5, -h * 0.5, z), s.at(w * 0.5, -h * 0.5, z), s.at(w * 0.5, h * 0.22, z), s.at(0.0, h * 0.52, z), s.at(-w * 0.5, h * 0.22, z)]) } else { k.pane([s.at(-w * 0.6, -h * 0.5, z), s.at(w * 0.6, -h * 0.5, z), s.at(0.0, h * 0.6, z)]) }
+    if k.fine() && glow > 0.0 { k.ink(0x15110f, STEEL); for i in 0..2 { let c = if i == 0 { v(w * 0.055, h * 0.5, 0.0) } else { v(w * 0.5, h * 0.035, 0.0) }; let y = if i == 0 { 0.0 } else { -h * 0.06 }; k.pane([s.at(-c.x, y - c.y, z * 1.5), s.at(c.x, y - c.y, z * 1.5), s.at(c.x, y + c.y, z * 1.5), s.at(-c.x, y + c.y, z * 1.5)]) } }
+}
+
+@derive(Copy)
+pub struct Tower {
+    r: f32
+    h: f32
+    /// Spire height; nothing for an open fighting top.
+    roof: f32 = 0.0
+    n: u64 = 12
+    rows: u64 = 3
+    wall: u32 = 0x66656b
+    trim: u32 = 0x8b8780
+    tile: u32 = 0x2f3a4a
+    lamp: u32 = 0xffb050
+    /// Share of windows with somebody home.
+    lit: f32 = 0.6
+    seed: u64 = 0
+    mat: u32 = MASONRY
+    flag: u32 = 0u32
+}
+/// A round tower: battered foot, string courses, windows, a corbelled fighting top and maybe a spire.
+pub fn Kit.tower(mut k: Kit, s: Site, t: Tower) {
+    let r = t.r
+    k.tone(t.wall, t.mat, t.seed, 0.10)
+    k.drum(s, 0.0, t.h * 0.14, r * 1.20, r * 1.02, t.n)
+    k.drum(s, t.h * 0.14, t.h * 0.86, r * 1.02, r * 0.94, t.n)
+    k.tone(t.trim, STONE, t.seed + 1, 0.10)
+    if k.fine() { for i in 0..t.rows { let y = t.h * (0.14 + 0.86 * i.to_f32() / t.rows.to_f32()); k.drum(s, y, r * 0.10, r * 1.10, r * 1.03, t.n) } }
+    k.drum(s, t.h - r * 0.30, r * 0.34, r * 0.96, r * 1.24, t.n)
+    k.tone(t.wall, t.mat, t.seed + 2, 0.10)
+    k.drum(s, t.h + r * 0.04, r * 0.34, r * 1.24, r * 1.24, t.n, true)
+    if k.fine() { let n = t.n * 2 / 3; for i in 0..n { let a = i.to_f32() * 6.2832 / n.to_f32(); k.tone(t.wall, t.mat, t.seed + i, 0.16); k.stub(s.on(sn(a) * r * 1.13, t.h + r * 0.36, cs(a) * r * 1.13, a), 0.0, 0.0, 0.0, r * 0.46, r * 0.36, r * 0.24) } }
+    // Windows wind up the wall like the stair inside.
+    if k.mid() {
+        for i in 0..t.rows {
+            let y = t.h * (0.27 + 0.86 * i.to_f32() / t.rows.to_f32())
+            let q = r * (1.02 - 0.08 * y / t.h)
+            for j in 0..k.by(4, 3, 0) { let a = j.to_f32() * 1.5708 + i.to_f32() * 0.62 + dice(t.seed, i) * 0.8; let on = dice(t.seed * 7 + i, j) < t.lit; let e = s.on(sn(a) * q, y, cs(a) * q, a); if on { k.window(e, r * 0.26, r * 0.62, t.lamp, 1.0, t.trim) } else { k.ink(0x0b0c12, GLASS); k.pane([e.at(-r * 0.13, -r * 0.31, r * 0.03), e.at(r * 0.13, -r * 0.31, r * 0.03), e.at(r * 0.13, r * 0.14, r * 0.03), e.at(0.0, r * 0.31, r * 0.03), e.at(-r * 0.13, r * 0.14, r * 0.03)]) } }
+        }
+    }
+    if t.roof <= 0.0 { return }
+    let top = t.h + r * 0.38
+    k.tone(t.wall, t.mat, t.seed + 3, 0.10)
+    k.drum(s, top, r * 0.46, r * 0.90, r * 0.90, t.n)
+    k.tone(t.tile, ROOF, t.seed + 4, 0.18)
+    k.spire_roof(s, top + r * 0.46, r * 1.06, t.roof, 8)
+    let tip = top + r * 0.46 + t.roof
+    if k.fine() {
+        k.ink(0xb08a3e, GOLD)
+        k.rod(s.at(0.0, tip - r * 0.15, 0.0), s.at(0.0, tip + r * 0.75, 0.0), r * 0.055, r * 0.02)
+        k.bead(s.at(0.0, tip + r * 0.08, 0.0), r * 0.13)
+        // Dormers.
+        for j in 0..2 { let a = j.to_f32() * 3.1416 + dice(t.seed, 9) * 2.0; let d = s.on(sn(a) * r * 0.62, top + r * 0.46 + t.roof * 0.20, cs(a) * r * 0.62, a); k.ink(t.trim, STONE); k.stub(d, 0.0, 0.0, 0.0, r * 0.30, r * 0.36, r * 0.36); k.lit(t.lamp, 1.0); k.pane([d.at(-r * 0.09, r * 0.05, r * 0.19), d.at(r * 0.09, r * 0.05, r * 0.19), d.at(r * 0.09, r * 0.30, r * 0.19), d.at(-r * 0.09, r * 0.30, r * 0.19)]); k.tone(t.tile, ROOF, t.seed + 5); k.gable(d, r * 0.36, r * 0.44, r * 0.46, r * 0.26, r * 0.05) }
+    }
+    if t.flag != 0u32 { let p = k.part; let q = k.pivot; let c = s.at(0.0, tip + r * 0.70, 0.0); k.on(TAIL, c); k.pennant(c, v(-0.35, 0.0, -1.0), r * 1.9, r * 0.55, t.flag); k.on(p, q) }
+}
+
+/// Two roof slopes with thickness, ridge along the site's z, eaves at `h`.
+pub fn Kit.gable(mut k: Kit, s: Site, w: f32, h: f32, d: f32, rise: f32, over: f32) {
+    let W = w * 0.5 + over
+    let D = d * 0.5 + over
+    let e = h - over * rise / (w * 0.5)
+    let y = h + rise
+    let t = over * 0.55
+    let f = bloodshot.Mesh3D {}
+    for i in 0..2 {
+        let q = side(i)
+        let a = s.at(q * W, e, q * D)
+        let b = s.at(q * W, e, -q * D)
+        let c = s.at(0.0, y, -q * D)
+        let g = s.at(0.0, y, q * D)
+        plane(mut f, a, b, c, g)
+        if k.fine() {
+            let n = s.y.mul(-t)
+            plane(mut f, a.add(n), b.add(n), b, a)
+            plane(mut f, a, g, g.add(n), a.add(n))
+            plane(mut f, b.add(n), c.add(n), c, b)
+        }
+    }
+    k.lay(f)
+}
+@derive(Copy)
+pub struct House {
+    w: f32
+    d: f32
+    h: f32
+    rise: f32
+    wall: u32 = 0xb09a78
+    beam: u32 = 0x33241c
+    tile: u32 = 0x6b3626
+    lamp: u32 = 0xffae48
+    lit: f32 = 0.75
+    seed: u64 = 0
+    stack: bool = true
+    /// Skip the timbers, for houses nobody can walk up to.
+    plain: bool = false
+}
+/// A timbered house: stone below, plaster above, a jettied floor, windows, door and chimney.
+pub fn Kit.house(mut k: Kit, s: Site, b: House) {
+    let j = b.h * 0.42
+    let w = b.w
+    let d = b.d
+    k.tone(0x6f685f, MASONRY, b.seed)
+    k.mass(s, 0.0, -b.h * 0.35, 0.0, w * 0.90, j + b.h * 0.35, d * 0.90)
+    k.tone(b.wall, SKIN, b.seed + 1)
+    k.mat = STONE
+    k.mass(s, 0.0, j, 0.0, w, b.h - j, d)
+    for i in 0..2 { let q = side(i); k.pane([s.at(-q * w * 0.5, b.h, q * d * 0.5), s.at(q * w * 0.5, b.h, q * d * 0.5), s.at(0.0, b.h + b.rise, q * d * 0.5)]) }
+    k.tone(b.tile, ROOF, b.seed + 2, 0.25)
+    k.gable(s, w, b.h, d, b.rise, w * 0.11)
+    let u = w * 0.055
+    if k.fine() && !b.plain {
+        k.tone(b.beam, WOOD, b.seed)
+        k.rod(s.at(0.0, b.h + b.rise + u * 0.3, d * 0.62), s.at(0.0, b.h + b.rise + u * 0.3, -d * 0.62), u * 0.9)
+        for i in 0..4 { let q = side(i); let z = if i < 2 { d * 0.5 } else { -d * 0.5 }; k.stub(s, q * w * 0.5, j, z, u * 1.3, b.h - j, u * 1.3); k.rod(s.at(q * w * 0.46, j + u, z * 1.01), s.at(q * w * 0.14, b.h - u, z * 1.01), u * 0.5) }
+        for i in 0..2 { let q = side(i); k.mass(s, 0.0, j - u, q * d * 0.5, w * 1.04, u * 1.5, u * 1.5); k.stub(s, 0.0, b.h - u, q * d * 0.5, w * 1.04, u * 1.3, u * 1.3); k.mass(s, q * w * 0.5, j - u, 0.0, u * 1.5, u * 1.5, d * 1.02); k.rod(s.at(0.0, b.h, q * d * 0.505), s.at(0.0, b.h + b.rise * 0.9, q * d * 0.505), u * 0.5) }
+        // The door, and its step.
+        k.ink(0x3c2618, WOOD)
+        k.mass(s, w * 0.12, 0.0, d * 0.45, w * 0.20, j * 0.80, u * 0.8)
+    }
+    if k.mid() {
+        for i in 0..2 {
+            let q = side(i)
+            for m in 0..2 { let on = dice(b.seed * 3 + i, m) < b.lit; k.square_light(s.on(side(m) * w * 0.24, j + (b.h - j) * 0.52, q * d * 0.5, if i == 0 { 3.1416 } else { 0.0 }), w * 0.17, (b.h - j) * 0.50, b.lamp, on, b.beam) }
+            k.square_light(s.on(q * w * 0.5, j + (b.h - j) * 0.52, d * 0.12, q * 1.5708), w * 0.18, (b.h - j) * 0.50, b.lamp, dice(b.seed + 5, i) < b.lit, b.beam)
+        }
+        k.square_light(s.on(0.0, b.h + b.rise * 0.34, d * 0.5), w * 0.12, b.rise * 0.30, b.lamp, true, b.beam)
+    }
+    if b.stack { k.tone(0x5d5450, MASONRY, b.seed + 3); let y = b.h + b.rise * 0.2; k.stub(s, w * 0.28, y, -d * 0.22, w * 0.16, b.rise * 1.15, w * 0.16, w * 0.13, w * 0.13); if k.fine() { k.mass(s, w * 0.28, y + b.rise * 1.12, -d * 0.22, w * 0.20, w * 0.05, w * 0.20) } }
+}
+/// A small square window with a cross in it.
+pub fn Kit.square_light(mut k: Kit, s: Site, w: f32, h: f32, lamp: u32, on: bool, frame: u32) {
+    let z = w * 0.16
+    if k.fine() { k.ink(frame, WOOD); k.stub(s, 0.0, -h * 0.64, 0.0, w * 1.6, h * 0.14, z * 3.2); k.pane([s.at(-w * 0.68, -h * 0.5, z * 0.6), s.at(w * 0.68, -h * 0.5, z * 0.6), s.at(w * 0.68, h * 0.66, z * 0.6), s.at(-w * 0.68, h * 0.66, z * 0.6)]) }
+    if on { k.lit(lamp, 1.0) } else { k.ink(0x0c0d12, GLASS) }
+    k.pane([s.at(-w * 0.5, -h * 0.5, z), s.at(w * 0.5, -h * 0.5, z), s.at(w * 0.5, h * 0.5, z), s.at(-w * 0.5, h * 0.5, z)])
+    if k.fine() && on { k.ink(frame, WOOD); k.pane([s.at(-w * 0.06, -h * 0.5, z * 1.3), s.at(w * 0.06, -h * 0.5, z * 1.3), s.at(w * 0.06, h * 0.5, z * 1.3), s.at(-w * 0.06, h * 0.5, z * 1.3)]); k.pane([s.at(-w * 0.5, -h * 0.05, z * 1.3), s.at(w * 0.5, -h * 0.05, z * 1.3), s.at(w * 0.5, h * 0.05, z * 1.3), s.at(-w * 0.5, h * 0.05, z * 1.3)]) }
+}
+/// Teeth along the top of a wall, from `a` to `b` in the site.
+pub fn Kit.merlons(mut k: Kit, s: Site, a: bloodshot.V3, b: bloodshot.V3, w: f32, h: f32, deep: f32, wall: u32, seed: u64 = 0) {
+    if !k.mid() { return }
+    let d = b.sub(a)
+    let n = std.num.max(1u64, (d.length() / (w * 2.0)).to_u64())
+    let yaw = std.f32.atan2(d.x, d.z) + 1.5708
+    for i in 0..n { if !k.fine() && i % 2 == 1 { continue }; let p = mixv(a, b, (i.to_f32() + 0.5) / n.to_f32()); k.tone(wall, MASONRY, seed + i, 0.18); k.stub(s.on(p.x, p.y, p.z, yaw), 0.0, 0.0, 0.0, w, h * between(0.85, 1.1, seed + i), deep) }
+}
+pub fn Kit.ladder(mut k: Kit, a: bloodshot.V3, b: bloodshot.V3, side_: bloodshot.V3, w: f32, step: f32) {
+    if !k.fine() { return }
+    let u = side_.unit().mul(w * 0.5)
+    k.ink(0x5b4128, WOOD)
+    k.rod(a.sub(u), b.sub(u), w * 0.09, -1.0, 3)
+    k.rod(a.add(u), b.add(u), w * 0.09, -1.0, 3)
+    let n = (b.sub(a).length() / step).to_u64()
+    for i in 1..n { let p = mixv(a, b, i.to_f32() / n.to_f32()); k.rod(p.sub(u), p.add(u), w * 0.06, -1.0, 3) }
+}
+/// Cloth on a pole, streaming along `to`.
+pub fn Kit.pennant(mut k: Kit, p: bloodshot.V3, to: bloodshot.V3, len: f32, tall: f32, color: u32) {
+    k.ink(color, CLOTH)
+    let d = to.unit()
+    let u = v(0.0, 1.0, 0.0).cross(d).unit()
+    let n = k.by(7, 3, 1)
+    let f = bloodshot.Mesh3D {}
+    for i in 0..n + 1 {
+        let t = i.to_f32() / n.to_f32()
+        let c = p.add(d.mul(len * t)).add(u.mul(sn(t * 7.0) * len * 0.07)).add(v(0.0, -len * 0.16 * t * t, 0.0))
+        let h = tall * 0.5 * (1.0 - t * 0.85)
+        let w = u.mul(1.0).add(d.mul(-cs(t * 7.0) * 0.45)).unit()
+        f.vertex(v(c.x, c.y - h, c.z), w, 0.0, 0.0)
+        f.vertex(v(c.x, c.y + h, c.z), w, 0.0, 0.0)
+        if i > 0 { let a = i * 2 - 2; f.triangle(a, a + 1, a + 3); f.triangle(a, a + 3, a + 2) }
+    }
+    k.lay(f)
+}
+@derive(Copy)
+struct Cloth { s: Site, w: f32, h: f32, belly: f32, taper: f32, seed: u64 }
+priv fn Cloth.hang(c: Cloth, u: f32, d: f32) -> bloodshot.V3 {
+    let end = if d > 0.99 { dice(c.seed, (u * 8.0 + 9.0).to_u64()) * 0.22 } else { 0.0 }
+    let ph = dice(c.seed, 3) * 6.0
+    c.s.at(u * c.w * 0.5 * (1.0 - c.taper * d), -c.h * (d - end * 0.7), c.belly * sn(d * 2.6) + c.w * 0.055 * (0.3 + d) * sn(u * 6.5 + ph + d * 1.8))
+}
+/// Hanging cloth with a ragged foot: `w` wide along the site's x, falling `h` down its y, bellied out along z.
+pub fn Kit.drape(mut k: Kit, s: Site, w: f32, h: f32, belly: f32, color: u32, seed: u64 = 0, mat: u32 = CLOTH, taper: f32 = 0.0) {
+    k.ink(color, mat)
+    // Strips of weed do not need the folds of a curtain.
+    let c = if w < 0.13 { k.by(2, 1, 1) } else { k.by(6, 3, 1) }
+    let r = if w < 0.13 { k.by(6, 3, 1) } else { k.by(8, 3, 1) }
+    let f = bloodshot.Mesh3D {}
+    let q = Cloth { s: s, w: w, h: h, belly: belly, taper: taper, seed: seed }
+    for j in 0..r + 1 {
+        for i in 0..c + 1 {
+            let u = i.to_f32() / c.to_f32() * 2.0 - 1.0
+            let d = j.to_f32() / r.to_f32()
+            let e = std.f32.min(d, 0.95)
+            let n = q.hang(u, e + 0.03).sub(q.hang(u, e - 0.03)).cross(q.hang(u + 0.05, e).sub(q.hang(u - 0.05, e))).unit()
+            f.vertex(q.hang(u, d), n, 0.0, 0.0)
+        }
+    }
+    for j in 0..r { for i in 0..c { let a = j * (c + 1) + i; f.triangle(a, a + c + 1, a + c + 2); f.triangle(a, a + c + 2, a + 1) } }
+    k.lay(f)
+}
+/// Somebody, for scale: cloak, shoulders, head, and a spear if they are at work.
+pub fn Kit.folk(mut k: Kit, s: Site, h: f32, cloak: u32, skin: u32, spear: bool) {
+    if !k.fine() { return }
+    k.ink(cloak, CLOTH)
+    k.drum(s, 0.0, h * 0.70, h * 0.16, h * 0.13, 5)
+    k.drum(s, h * 0.70, h * 0.12, h * 0.15, h * 0.05, 5)
+    k.ink(skin, BONE)
+    k.bead(s.at(0.0, h * 0.90, h * 0.02), h * 0.085, h * 0.11)
+    if spear { k.ink(0x3b2c20, WOOD); k.rod(s.at(h * 0.20, 0.0, h * 0.10), s.at(h * 0.22, h * 1.45, h * 0.06), h * 0.022, -1.0, 3); k.ink(0xb9bec6, STEEL); k.rod(s.at(h * 0.22, h * 1.42, h * 0.06), s.at(h * 0.22, h * 1.70, h * 0.06), h * 0.05, 0.0, 3) }
+}
+/// A conifer.
+pub fn Kit.pine_tree(mut k: Kit, s: Site, h: f32, leaf: u32, mat: u32, seed: u64) {
+    if k.fine() { k.ink(0x2c2018, WOOD); k.rod(s.at(0.0, -h * 0.1, 0.0), s.at(0.0, h * 0.4, 0.0), h * 0.035, h * 0.03) }
+    let n = k.by(4, 2, 1)
+    for i in 0..n {
+        let t = i.to_f32() / n.to_f32()
+        k.tone(leaf, mat, seed + i, 0.2)
+        let q = s.on(0.0, h * (0.16 + 0.70 * t), 0.0, dice(seed, i) * 3.0)
+        let r = h * 0.25 * (1.0 - t * 0.72)
+        let f = bloodshot.Mesh3D {}
+        for j in 0..5 { let a = j.to_f32() * 1.2566; let b = a + 1.2566; flat_tri(mut f, q.at(sn(a) * r, 0.0, cs(a) * r), q.at(sn(b) * r, 0.0, cs(b) * r), q.at(0.0, h * (0.34 - 0.06 * t) * (4.0 / n.to_f32() * 0.4 + 0.6), 0.0)) }
+        k.lay(f)
+    }
+}
+/// A bare tree, all elbows.
+pub fn Kit.snag(mut k: Kit, s: Site, h: f32, bark: u32, seed: u64) {
+    k.ink(bark, WOOD)
+    let p = s.o
+    let e = s.at(h * between(-0.10, 0.10, seed), h * 0.45, h * between(-0.08, 0.08, seed, 1))
+    k.rod(p.sub(s.y.mul(h * 0.08)), e, h * 0.055, h * 0.035, 5)
+    if !k.mid() { return }
+    for i in 0..k.by(6, 3, 0) {
+        let a = i.to_f32() * 2.4 + dice(seed, 5) * 6.0
+        let t = 0.35 + 0.11 * i.to_f32()
+        let b = mixv(p, e, std.f32.min(1.0, t * 1.3))
+        let m = b.add(s.dir(v(sn(a) * h * 0.20, h * 0.14, cs(a) * h * 0.20)))
+        k.rod(b, m, h * 0.024, h * 0.016)
+        let c = m.add(s.dir(v(sn(a + 0.7) * h * 0.13, h * 0.20, cs(a + 0.7) * h * 0.13)))
+        k.rod(m, c, h * 0.015, 0.0, 3)
+        if k.fine() { k.rod(m, m.add(s.dir(v(sn(a - 0.9) * h * 0.16, h * 0.08, cs(a - 0.9) * h * 0.16))), h * 0.012, 0.0, 3) }
+    }
+}
+@derive(Copy)
+struct Hull { s: Site, len: f32, beam: f32, deep: f32 }
+/// A point of the hull: `t` from stern to bow, `q` from keel to gunwale, `e` which side.
+priv fn Hull.at(b: Hull, t: f32, q: f32, e: f32) -> bloodshot.V3 {
+    let w = std.f32.pow(std.f32.max(0.0, 1.0 - std.f32.pow(std.f32.abs(t * 2.0 - 0.9) / 1.12, 2.6)), 0.7)
+    let a = q * 1.5708
+    let c = t * 2.0 - 1.0
+    b.s.at(e * b.beam * 0.5 * w * std.f32.pow(std.f32.max(0.0, sn(a)), 0.8), -b.deep * w * std.f32.pow(std.f32.max(0.0, cs(a)), 0.75) + b.len * 0.09 * c * c, (t - 0.5) * b.len)
+}
+/// A wooden hull lying along the site's z with its keel down, broken off at `whole` of its length.
+pub fn Kit.hull(mut k: Kit, s: Site, len: f32, beam: f32, deep: f32, wood: u32, whole: f32 = 1.0, seed: u64 = 0) {
+    let n = k.by(10, 5, 3)
+    let m = k.by(5, 3, 2)
+    let q = Hull { s: s, len: len, beam: beam, deep: deep }
+    for i in 0..2 {
+        let e = side(i)
+        for h in 0..m {
+            k.tone(wood, WOOD, seed + h * 3 + i, 0.22)
+            let f = bloodshot.Mesh3D {}
+            for j in 0..n {
+                let jag = if j + 1 == n && whole < 1.0 { dice(seed + h, i) * 0.12 } else { 0.0 }
+                let a = whole * j.to_f32() / n.to_f32()
+                let b = whole * (j + 1).to_f32() / n.to_f32() - jag
+                let u = h.to_f32() / m.to_f32()
+                let w = (h + 1).to_f32() / m.to_f32()
+                if e > 0.0 { plane(mut f, q.at(b, u, e), q.at(a, u, e), q.at(a, w, e), q.at(b, w, e)) } else { plane(mut f, q.at(a, u, e), q.at(b, u, e), q.at(b, w, e), q.at(a, w, e)) }
+            }
+            k.lay(f)
+        }
+        if k.fine() { k.tone(wood, WOOD, seed + 40, 0.1); for j in 0..n { let a = whole * j.to_f32() / n.to_f32(); let b = whole * (j + 1).to_f32() / n.to_f32(); k.rod(q.at(a, 1.0, e), q.at(b, 1.0, e), beam * 0.045); if j % 2 == 1 { k.rod(q.at(a, 0.15, e * 0.96), q.at(a, 1.05, e * 0.96), beam * 0.03) } } }
+    }
+    k.tone(wood, WOOD, seed + 50, 0.1)
+    if k.mid() { for j in 0..n { let a = whole * j.to_f32() / n.to_f32(); let b = whole * (j + 1).to_f32() / n.to_f32() - 0.02; let y = 0.80; k.pane([q.at(a, y, -1.0), q.at(b, y, -1.0), q.at(b, y, 1.0), q.at(a, y, 1.0)]) } }
+}
+
+/// Weather. Add one of these to a material and whatever faces the sky collects it: see `Kit.weather`.
+pub const SNOW: u32 = 32u32
+pub const MOSS: u32 = 64u32
+pub const SAND: u32 = 96u32
+pub const ASH: u32 = 128u32
+pub const SALT: u32 = 160u32
+
+/// Settle snow, moss, sand, ash or salt on every surface that asked for it. Runs before contact shadow is baked.
+pub fn Kit.weather(mut k: Kit) {
+    for i in 0..k.mats.len() {
+        let kind = k.mats[i] / 32u32
+        if kind == 0u32 { continue }
+        k.mats[i] = k.mats[i] % 32u32
+        if k.col[i * 4 + 3] > 0.05 { continue }
+        let p = k.m.positions[i]
+        let up = k.m.normals[i].y
+        let n = sn(p.x * 9.1 + p.z * 4.3) * cs(p.z * 7.7 - p.y * 5.1) * 0.6 + sn(p.x * 23.0 + p.y * 17.0) * cs(p.z * 19.0) * 0.4
+        let (dust, mat, from, to) = match kind {
+            1u32 => (hex(0xdfeaf2), CLOTH, 0.42f32, 0.72f32)
+            2u32 => (hex(0x4a5f28), FOLIAGE, 0.35f32, 0.85f32)
+            3u32 => (hex(0xb8965e), STONE, 0.62f32, 0.98f32)
+            4u32 => (hex(0x857a74), STONE, 0.45f32, 1.00f32)
+            _ => (hex(0xa9c4b8), STONE, 0.55f32, 1.05f32),
+        }
+        let t = std.f32.clamp((up + n * 0.22 - from) / (to - from), 0.0, 1.0)
+        let q = t * t * (3.0 - 2.0 * t)
+        let g = 1.0 + 0.10 * n
+        k.col[i * 4] = std.f32.lerp(k.col[i * 4], dust.x * g, q)
+        k.col[i * 4 + 1] = std.f32.lerp(k.col[i * 4 + 1], dust.y * g, q)
+        k.col[i * 4 + 2] = std.f32.lerp(k.col[i * 4 + 2], dust.z * g, q)
+        if q > 0.6 { k.mats[i] = mat }
+    }
+}
