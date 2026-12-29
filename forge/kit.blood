@@ -45,6 +45,8 @@ pub struct Kit {
     /// Lumps waiting to be fired; while `wet`, shapes go here instead of straight into triangles.
     clay: Clay
     wet: bool
+    /// This level is finished as it stands: fire nothing for it.
+    done: bool
     soft: f32
     swell: f32
     pitch: f32
@@ -59,7 +61,7 @@ pub fn Kit.new(lod: u64, seed: u32) -> Kit {
     Kit {
         m: bloodshot.Mesh3D {}, col: [], rig: [], lod: lod, seed: seed * 2654435u32 + 77u32
         paint: v(0.5, 0.5, 0.5), glow: 0.0, part: STILL, pivot: v(0.0, 0.0, 0.0), grit: 0.12
-        mats: [], mat: CLOTH, deep: v(0.15, 0.15, 0.15), clay: Clay { lumps: [], inks: [], seed: seed }, wet: false, soft: 0.02, swell: 0.0, pitch: 10.0, cutting: false, res: 170.0, keep: [4600u32, 850u32, 190u32], scale: 1.0
+        mats: [], mat: CLOTH, deep: v(0.15, 0.15, 0.15), clay: Clay { lumps: [], inks: [], seed: seed }, wet: false, done: false, soft: 0.02, swell: 0.0, pitch: 10.0, cutting: false, res: 170.0, keep: [4600u32, 850u32, 190u32], scale: 1.0
     }
 }
 

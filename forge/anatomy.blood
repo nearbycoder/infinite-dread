@@ -746,12 +746,13 @@ pub fn Kit.crowd(mut k: Kit, tall: f32, head: f32 = 2.0) {
     k.clay.lumps.clear()
     // Tells the forge that this level is finished and needs no shell of its own.
     k.wet = false
+    k.done = true
 }
 
 /// At the lowest level nothing is simplified: each creature is laid down again by hand, one loft to a limb.
 /// Start with `if k.far() {`, which keeps every shape out of the clay, and leave through `far_done`.
 pub fn Kit.far(mut k: Kit) -> bool { if k.lod == 2u64 { k.wet = false }; k.lod == 2u64 }
-pub fn Kit.far_done(mut k: Kit) { k.clay.lumps.clear(); k.wet = false }
+pub fn Kit.far_done(mut k: Kit) { k.clay.lumps.clear(); k.wet = false; k.done = true }
 @inline pub fn ahead() -> bloodshot.V3 { v(0.0, 0.0, 1.0) }
 
 /// Legs and arms of a `Body` in the same pose as `legs` and `arms`: about seventy triangles.

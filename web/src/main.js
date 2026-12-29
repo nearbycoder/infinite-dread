@@ -12,7 +12,7 @@ import { FEATS, PLACE, EVENT } from './meta.js'
 import { sigil, statIcon, boonIcon, RARITY } from './sigils.js'
 import { clamp } from './math.js'
 const SHADERS = ['common', 'light', 'terrain', 'mesh', 'grass', 'sky', 'water', 'decal', 'particle', 'arc', 'splat', 'post', 'digits', 'bake', 'deep', 'air', 'flat']
-const MB = { 'creatures.glb': 4.1, 'colossi.glb': 1.2, 'heroes.glb': 2.3, 'props.glb': 4.4, 'dread.wasm': .33 }
+const MB = { 'creatures.glb': 4.0, 'colossi.glb': 10.6, 'heroes.glb': 4.4, 'props.glb': 6.4, 'dread.wasm': .39 }
 /** Where 'auto' starts: phones low, the rest high. It only ever steps down from there. */
 const autoQuality = () => (matchMedia('(pointer: coarse)').matches ? 'low' : 'high')
 export class Game {
