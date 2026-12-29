@@ -5,6 +5,7 @@ import { open, H, DO } from '../bench/sim.mjs'
 import { rows } from '../tools/kit.mjs'
 import { KIT } from '../web/src/kit.js'
 import { sums, fusionLevel, fusionNeed, skipPay, NOUN } from '../web/src/meta.js'
+import { packMeshes } from '../web/src/assets.js'
 import { sigil, statIcon, boonIcon, crest } from '../web/src/sigils.js'
 const PLAIN = [1, 1, 0, 1, 1, 1, 0, .05, 2, 0, 1, 1, 1, 1, 0, 100, .4, 0, 0, 1, 0, 1]
 test('the numbers on the cards are the simulation\'s own (run tools/kit.mjs if this fails)', () => assert.deepEqual(KIT, rows))
@@ -23,3 +24,7 @@ test('every ability, stat, boon and colossus has a picture of its own', async ()
   uniq(C.abilities.slice(0, 54).map((a, i) => sigil(i, a)), 54); uniq(C.stats.map((_, i) => statIcon(i)), 22); uniq(C.boons.map((_, i) => boonIcon(i)), 18); uniq([...Array(8)].map((_, i) => crest(i)), 8)
 })
 test('the home page and the game only use paths that work below a folder', () => { for (const f of ['web/index.html', 'web/site.css', 'web/game.css', 'web/play/index.html']) for (const [, u] of fs.readFileSync(f, 'utf8').matchAll(/(?:src|href|url)\s*[=(]\s*"?([^")\s>]+)/g)) assert.ok(!u.startsWith('/'), `${f}: ${u}`) })
+test('a mesh says how big it is as a corner and a size, which the stand for figures and the press cameras count on', () => {
+  const { table, names } = packMeshes(['creatures', 'colossi', 'heroes', 'props'].map((n) => new Uint8Array(fs.readFileSync(`web/assets/${n}.glb`))))
+  assert.equal(table.length, names.length); for (const k of [26, 30, 34, 41]) { const [, y, , w, h, d] = table[k * 3].box; assert.ok(w > .3 && h > 1.5 && d > .1 && y + h > 1.5 && y > -3, `mesh ${k} is ${[y, w, h, d].map((v) => v.toFixed(2))}`) }
+})
