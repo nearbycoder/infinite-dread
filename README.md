@@ -39,7 +39,8 @@ Open <http://localhost:8080/>. The game itself is at `/play/`. You need Node 22 
 | `tools/forge.sh` | Regenerates every model. The first run downloads a pinned Bloodshot. |
 | `npm test` | Tests the shipped module and saves |
 | `cd sim && blood test` | Tests the rules in Blood |
-| `node bench/bot.mjs 16 8` | Eight bots play sixteen minutes each and print the power curve |
+| `node bench/bot.mjs 16 8` | Eight bots play sixteen minutes each and print the power curve (`JOBS=1` for one at a time) |
+| `node bench/film.mjs .work/film hit dash boss` | Films moments frame by frame and lays them out as contact sheets |
 | `node bench/abilities.mjs` | Damage of every ability against the same horde |
 | `VSYNC=1 node tools/bench.mjs high` | Frame cost against horde size, in Chrome |
 | `node tools/tour.mjs out` | Walks every screen in Chrome and saves pictures |

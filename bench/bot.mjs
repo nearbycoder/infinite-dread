@@ -1,5 +1,5 @@
 // Plays whole runs headlessly and prints the power curve. Step times are processor time: on a busy machine
-// the clock on the wall mostly measures the neighbours. `node bench/bot.mjs [minutes] [runs] [skill]`
+// the clock on the wall mostly measures the neighbours. `[JOBS=1] node bench/bot.mjs [minutes] [runs] [skill]`
 import { open, stream } from './sim.mjs'
 const pct = (a, q) => +[...a].sort((x, y) => x - y)[Math.floor(a.length * q)].toFixed(3)
 const med = (a) => [...a].sort((x, y) => x - y)[a.length >> 1] ?? 0
@@ -71,7 +71,10 @@ if (import.meta.url === 'file://' + process.argv[1]) {
   if (only === undefined) {
     // One process per run, side by side.
     const { execFile } = await import('node:child_process')
-    const out = await Promise.all([...Array(Math.min(runs, 8)).keys()].map(i => new Promise(r => execFile(process.execPath, [process.argv[1], minutes, 1, skill, god ? 'god' : 'mortal', i], (e, o, x) => r(o + x)))))
+    // JOBS=1 on a machine that is busy with something else.
+    const all = Math.min(runs, 8), jobs = Math.min(+(process.env.JOBS ?? 8), all), out = []; let next = 0
+    const one = (i) => new Promise(r => execFile(process.execPath, [process.argv[1], minutes, 1, skill, god ? 'god' : 'mortal', i], (e, o, x) => r(o + x)))
+    await Promise.all([...Array(jobs)].map(async () => { while (next < all) { const i = next++; out[i] = await one(i) } }))
     const runs_ = out.map((o) => JSON.parse(o.match(/^#(.*)$/m)?.[1] ?? '[]')), mid = []
     for (let k = 0; k < minutes; k++) { const r = runs_.map((q) => q[k]).filter(Boolean); if (r.length) mid.push(Object.fromEntries(['min', 'lvl', 'foes', 'in 24m', 'in 45m', 'kills/s', 'kills', 'choices', 'ms p50', 'ms p95'].map((c) => [c, +med(r.map((q) => q[c])).toFixed(2)]).concat([['alive', r.length]]))) }
     console.table(mid); console.log(out.join('').replace(/^#.*\n/gm, ''))
