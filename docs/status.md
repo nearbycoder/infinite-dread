@@ -16,7 +16,7 @@ The design asks for a very large game. This is its first milestone: one complete
 | Modes | 10 | 6 |
 | Equipment | 500 | none |
 | Dungeons | 100 | none; rifts and lairs in the open world only |
-| Music | 30 tracks | one generated score that adapts to region and danger |
+| Music | 30 tracks | a title, ten regions, eight colossi and two endings on one theme, played live and adapting to danger |
 | Visible crowd | 10,000 | reached; see [performance](performance.md) |
 | Simulated crowd | 100,000 | not reached: 24,576 as individuals, the rest as marching groups |
 
