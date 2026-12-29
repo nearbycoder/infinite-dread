@@ -116,7 +116,7 @@ pub fn Kit.stilts(mut k: Kit, pairs: u64, y: f32, reach: f32, r: f32, color: u32
     k.still()
 }
 
-priv fn along(a: [f32], u: f32) -> f32 {
+priv fn down_worm(a: [f32], u: f32) -> f32 {
     let last = a.len() - 1
     let x = std.f32.clamp(u, 0.0, 0.9999) * last.to_f32()
     let i = x.to_u64()
@@ -129,9 +129,9 @@ priv fn along(a: [f32], u: f32) -> f32 {
 }
 
 /// The middle line of the worm, head first.
-priv fn worm(t: f32) -> bloodshot.V3 { v(0.0, along([1.28f32, 1.02, 0.66, 0.43, 0.38, 0.41, 0.30, 0.17, 0.05], t), along([1.00f32, 0.90, 0.62, 0.18, -0.32, -0.80, -1.28, -1.70, -2.05], t)) }
+priv fn worm(t: f32) -> bloodshot.V3 { v(0.0, down_worm([1.28f32, 1.02, 0.66, 0.43, 0.38, 0.41, 0.30, 0.17, 0.05], t), down_worm([1.00f32, 0.90, 0.62, 0.18, -0.32, -0.80, -1.28, -1.70, -2.05], t)) }
 
-priv fn worm_r(t: f32) -> f32 { along([0.29f32, 0.32, 0.35, 0.355, 0.345, 0.415, 0.28, 0.17, 0.04], t) }
+priv fn worm_r(t: f32) -> f32 { down_worm([0.29f32, 0.32, 0.35, 0.355, 0.345, 0.415, 0.28, 0.17, 0.04], t) }
 
 /// A toothed wheel laid down dry, saw or gear: `rake` leans the teeth.
 pub fn Kit.cog(mut k: Kit, c: bloodshot.V3, axis: bloodshot.V3, r: f32, thick: f32, teeth: u64, deep: f32, rake: f32) {
@@ -166,7 +166,7 @@ priv fn page(q: bloodshot.V3, s: f32, u: f32, w: f32, r: f32) -> bloodshot.V3 { 
 pub fn husk(mut k: Kit) {
     let far = k.far()
     let b = Body { leg: 0.056, arm_r: 0.050, chest: 0.235, waist: 0.15, lean: 0.10, reach: 0.5 }
-    let bone = 0x94835fu32
+    let bone = 0xa08f69u32
     let c = b.crown()
     let h = b.hand(1.0)
     k.res = 200.0
@@ -184,32 +184,34 @@ pub fn husk(mut k: Kit) {
         k.fang(mixv(e, g, 0.34), mixv(e, g, 0.60), 0.019, v(0.012, 0.0, 0.0))
         k.fang(mixv(e, g, 0.34).add(v(-0.018, 0.0, 0.0)), mixv(e, g, 0.50).add(v(-0.026, 0.01, 0.0)), 0.012)
     } else { k.bones(b, bone, 1.0, -1.0) }
-    k.deathshead(c, b.head, 0x9c8a64, 0x35b8ff, 0.42, 0.30, 0.10, 0.22)
-    // An iron cap, dented where it did not help.
+    // Half an iron cap. The other half is wherever the sword went, and from above bare skull is what tells
+    // a crowd of these from a crowd of anything else.
     k.on(HEAD, v(0.0, c.y - b.head, c.z))
-    k.ink(0x3d2f29, STEEL)
+    k.ink(0x4a352b, STEEL)
     if far {
-        k.loft([c.add(v(0.0, 0.045, -0.02)), c.add(v(0.0, 0.17, -0.03)), c.add(v(0.0, 0.27, -0.03))], [0.225, 0.185, 0.0], 5, ahead(), 1.1)
+        k.loft([c.add(v(0.075, 0.035, -0.025)), c.add(v(0.080, 0.165, -0.035)), c.add(v(0.050, 0.262, -0.035))], [0.158, 0.132, 0.0], 5, ahead(), 1.25)
     } else {
         k.blend(0.004)
-        k.egg(c.add(v(0.0, 0.085, -0.028)), 0.164, 0.172, 0.186, -0.08)
-        k.egg(c.add(v(0.0, -0.02, -0.165)), 0.128, 0.115, 0.036, 0.30)
-        k.ink(0x5e4432, STEEL)
-        k.ring(c.add(v(0.0, 0.082, -0.026)), v(0.0, 1.0, -0.12), 0.166, 0.012, 1.12)
-        k.chain([c.add(v(0.0, 0.10, 0.162)), c.add(v(0.0, 0.225, 0.085)), c.add(v(0.0, 0.262, -0.03)), c.add(v(0.0, 0.205, -0.15)), c.add(v(0.0, 0.10, -0.212))], 0.013, 0.015)
-        k.limb(c.add(v(0.0, 0.10, 0.158)), c.add(v(0.004, -0.045, 0.182)), 0.015, 0.010)
-        k.ball(c.add(v(0.0, 0.272, -0.03)), 0.022, 0.026, 0.022)
+        k.egg(c.add(v(0.0, 0.085, -0.028)), 0.172, 0.178, 0.194, -0.08)
+        k.egg(c.add(v(0.0, -0.02, -0.170)), 0.128, 0.115, 0.036, 0.30)
+        k.ink(0x6e4c36, STEEL)
+        k.ring(c.add(v(0.0, 0.082, -0.026)), v(0.0, 1.0, -0.12), 0.174, 0.012, 1.12)
+        k.chain([c.add(v(0.012, 0.10, 0.170)), c.add(v(0.012, 0.232, 0.090)), c.add(v(0.012, 0.270, -0.03)), c.add(v(0.012, 0.212, -0.156)), c.add(v(0.012, 0.10, -0.220))], 0.015, 0.017)
+        k.limb(c.add(v(0.012, 0.10, 0.166)), c.add(v(0.014, -0.045, 0.186)), 0.015, 0.010)
         k.ink(0x241b17, STEEL)
         k.carve()
-        k.blend(0.012)
-        k.egg(c.add(v(0.115, 0.215, 0.05)), 0.050, 0.040, 0.080, 0.0, 0.4, -0.6)
+        k.blend(0.004)
+        k.block(c.add(v(-0.155, 0.12, -0.03)), 0.27, 0.52, 0.60)
+        k.blend(0.010)
+        for i in 0..k.by(4, 2, 0) { let q = 0.12 - 0.085 * i.to_f32() * (if k.fine() { 1.0 } else { 2.0 }); k.egg(c.add(v(-0.022, 0.20, q)), 0.030 + 0.016 * chance(i, 6.0), 0.10, 0.024) }
         k.fill()
     }
+    k.deathshead(c, b.head, 0xa8966e, 0x35b8ff, 0.42, 0.30, 0.10, 0.22)
     k.pauldron(b, 1.0, 0.112, 0x46342c, 0x5e4432)
     // What is left of a uniform.
     k.still()
-    k.ink(0x5e2a26, CLOTH)
-    k.tatter(v(0.0, b.shoulder() + 0.065, b.lean * 0.9), 0.30, 0.10, 0.295, 0.84, -2.9, 2.9, 0.66, 1.3)
+    k.ink(0x74302a, CLOTH)
+    k.tatter(v(0.0, b.shoulder() + 0.065, b.lean * 0.9), 0.36, 0.10, 0.295, 0.84, -0.35, 2.75, 0.66, 1.3)
     k.on(CAPE, v(0.0, b.hip + 0.05, 0.0))
     k.ink(0x453729, CLOTH)
     k.tatter(v(0.0, b.hip + 0.065, 0.0), 0.44, 0.155, 0.215, 0.80, -3.14, 3.14, 0.72, 2.1)
@@ -229,11 +231,11 @@ pub fn gravebow(mut k: Kit) {
     k.res = 210.0
     // The hood comes first, hollowed out, so the skull inside is never cut by it.
     k.on(HEAD, v(0.0, c.y - 0.15, c.z))
-    k.ink(0x1f363d, CLOTH)
+    k.ink(0x2b4b53, CLOTH)
     if far {
         k.bones(b, bone)
         k.on(HEAD, v(0.0, c.y - 0.15, c.z))
-        k.ink(0x1f363d, CLOTH)
+        k.ink(0x2b4b53, CLOTH)
         k.loft([c.add(v(0.0, -0.20, -0.04)), c.add(v(0.0, 0.04, -0.07)), c.add(v(0.0, 0.20, -0.10)), c.add(v(0.0, 0.20, -0.42))], [0.17, 0.215, 0.13, 0.0], 5, ahead(), 1.0)
         k.ink(0x05090a, CLOTH)
         k.loft([c.add(v(0.0, -0.17, 0.12)), c.add(v(0.0, 0.0, 0.17)), c.add(v(0.0, 0.17, 0.08))], [0.02, 0.13, 0.0], 4, ahead(), 0.35)
@@ -254,7 +256,7 @@ pub fn gravebow(mut k: Kit) {
         k.blend(0.012)
         k.egg(c.add(v(0.0, -0.025, 0.09)), 0.138, 0.185, 0.215)
         k.fill()
-        k.ink(0x2c4a50, CLOTH)
+        k.ink(0x48726f, CLOTH)
         k.blend(0.006)
         k.ring(c.add(v(0.0, -0.01, 0.135)), v(0.0, 0.10, 1.0), 0.146, 0.013, 1.30)
         k.deathshead(c.add(v(0.0, -0.02, 0.045)), 0.138, 0x8d978a, 0x3cf5c0, 0.42, 0.16, 0.0, 0.30)
@@ -262,7 +264,7 @@ pub fn gravebow(mut k: Kit) {
     }
     // A cloak that has been slept in, for a century, underground.
     k.on(CAPE, v(0.0, y, 0.0))
-    k.ink(0x1c3239, CLOTH)
+    k.ink(0x274650, CLOTH)
     k.tatter(v(0.0, y - 0.075, -0.02), 1.36, 0.285, 0.47, 0.80, 0.85, 5.43, 0.34, 0.7)
     k.still()
     k.ink(0x243f46, CLOTH)
@@ -375,7 +377,7 @@ pub fn tomb_warden(mut k: Kit) {
         let p = c.add(v((chance(i, 7.0) - 0.5) * 0.06, 0.08 + o.y * 0.16, o.z * 0.18))
         if i % 5 == 1 { k.lit(0x9c2a0a, 0.10) } else { k.ink(if i % 2 == 0 { 0x1c1110 } else { 0x3a1613 }, HIDE) }
         k.mat = HIDE
-        k.lock(p, o.mul(0.17 + 0.09 * chance(i, 2.0)), v(0.0, 0.0, -0.12), if far { 0.075 } else { 0.034 })
+        k.tress(p, o.mul(0.17 + 0.09 * chance(i, 2.0)), v(0.0, 0.0, -0.12), if far { 0.075 } else { 0.034 })
     }
     // Surcoat, singed.
     k.on(CAPE, v(0.0, b.hip + 0.03, 0.0))
@@ -396,19 +398,19 @@ pub fn tomb_warden(mut k: Kit) {
             let q = i.to_f32() - 2.0
             let top = 0.10 * chance(i, 5.0) + (if i == 4 { -0.20 } else { 0.0 })
             k.ink(if i % 2 == 0 { 0x46301f } else { 0x38261a }, WOOD)
-            k.plank(d.add(v(q * 0.136, -0.05 + top * 0.5, -q * q * 0.006)), 0.130, 1.16 + top, 0.055 + 0.012 * chance(i, 8.0), 0.0, q * 0.05)
+            k.board(d.add(v(q * 0.136, -0.05 + top * 0.5, -q * q * 0.006)), 0.130, 1.16 + top, 0.055 + 0.012 * chance(i, 8.0), 0.0, q * 0.05)
         }
         // Charred along the top, and still going in places.
         k.ink(0x0c0908, WOOD)
         for i in 0..k.by(8, 5, 0) { let q = (i.to_f32() / (k.by(8, 5, 2) - 1).to_f32() - 0.5) * 0.60; let l = 0.09 + 0.10 * chance(i, 4.0); let hi: f32 = if q > 0.22 { 0.42 } else { 0.56 }; k.loft([d.add(v(q, hi - l, 0.0)), d.add(v(q, hi - l * 0.4, 0.0)), d.add(v(q + 0.02 * side(i), hi + 0.035 + 0.05 * chance(i, 3.0), 0.0))], [0.050, 0.060, 0.0], 4, v(0.0, 0.0, 1.0), 0.75) }
         k.ink(0x50545b, STEEL)
-        for i in 0..2 { let yy = d.y - 0.40 + i.to_f32() * 0.66; k.loft([v(d.x - 0.35, yy, d.z + 0.036), v(d.x + 0.10, yy, d.z + 0.042), v(d.x + 0.18, yy + 0.05, d.z + 0.042)], [0.040, 0.032, 0.0], 4, ahead(), 0.45); if k.fine() { k.link(v(d.x + 0.175, yy - 0.032, d.z + 0.045), ahead(), 0.034, 0.012, 9, 3); for j in 0..3 { k.bead(v(d.x - 0.28 + j.to_f32() * 0.14, yy, d.z + 0.056), ahead(), 0.017, 0.012, 5) } } }
+        for i in 0..2 { let yy = d.y - 0.40 + i.to_f32() * 0.66; k.loft([v(d.x - 0.35, yy, d.z + 0.036), v(d.x + 0.10, yy, d.z + 0.042), v(d.x + 0.18, yy + 0.05, d.z + 0.042)], [0.040, 0.032, 0.0], 4, ahead(), 0.45); if k.fine() { k.link(v(d.x + 0.175, yy - 0.032, d.z + 0.045), ahead(), 0.034, 0.012, 9, 3); for j in 0..3 { k.stud(v(d.x - 0.28 + j.to_f32() * 0.14, yy, d.z + 0.056), ahead(), 0.017, 0.012, 5) } } }
         k.ink(brass, GOLD)
-        k.bead(d.add(v(0.0, 0.10, 0.045)), v(0.0, 1.0, 0.0), 0.050, 0.075, k.by(7, 4, 3))
+        k.stud(d.add(v(0.0, 0.10, 0.045)), v(0.0, 1.0, 0.0), 0.050, 0.075, k.by(7, 4, 3))
         k.link(d.add(v(0.0, -0.005, 0.075)), v(0.0, 0.12, 1.0), 0.088, 0.013, k.by(14, 8, 5), k.by(5, 3, 3))
-        k.plank(d.add(v(0.20, -0.10, 0.040)), 0.085, 0.14, 0.03)
+        k.board(d.add(v(0.20, -0.10, 0.040)), 0.085, 0.14, 0.03)
         k.ink(0x060504, STEEL)
-        if k.fine() { k.bead(d.add(v(0.20, -0.075, 0.056)), ahead(), 0.016, 0.006, 6); k.loft([d.add(v(0.20, -0.085, 0.057)), d.add(v(0.20, -0.130, 0.057))], [0.008, 0.013], 3, ahead(), 0.3) }
+        if k.fine() { k.stud(d.add(v(0.20, -0.075, 0.056)), ahead(), 0.016, 0.006, 6); k.loft([d.add(v(0.20, -0.085, 0.057)), d.add(v(0.20, -0.130, 0.057))], [0.008, 0.013], 3, ahead(), 0.3) }
         for i in 0..k.by(7, 3, 0) { let q = (i.to_f32() - 3.0) * 0.098; k.lit(0xff5212, 0.32); k.loft([d.add(v(q, 0.40 + 0.06 * chance(i, 9.0), 0.036)), d.add(v(q + 0.02, 0.47, 0.043)), d.add(v(q - 0.01, 0.54, 0.036))], [0.0, 0.010, 0.0], 3, ahead(), 0.5) }
     }
     // The key.
@@ -534,7 +536,7 @@ pub fn crawler(mut k: Kit) {
         let p = v(std.f32.sin(a) * 0.120, 0.635 + 0.03 * std.f32.cos(a * 2.0), 0.84 - std.f32.cos(a) * 0.12 + 0.03)
         k.ink(if i % 3 == 0 { 0x1b1514 } else { 0x0e0b0c }, HIDE)
         let l = 0.30 + 0.20 * chance(i, 3.0)
-        k.lock(p, v(std.f32.sin(a) * 0.10, 0.03, -std.f32.cos(a) * 0.12 + 0.06), v(0.0, -l, 0.05), if far { 0.07 } else { 0.030 })
+        k.tress(p, v(std.f32.sin(a) * 0.10, 0.03, -std.f32.cos(a) * 0.12 + 0.06), v(0.0, -l, 0.05), if far { 0.07 } else { 0.030 })
     }
     k.on(SPINE, v(0.0, 0.0, 0.0))
     if far { k.far_done() } else { k.crowd(1.2) }
@@ -923,7 +925,7 @@ pub fn hornback(mut k: Kit) {
     if k.mid() { k.rough(0.012, 13.0); k.blend(0.01); k.ball(v(0.0, 0.50, -1.38), 0.115, 0.105, 0.125); k.rough(0.0, 1.0); for i in 0..5 { let a = i.to_f32() * 1.2566; k.fang(v(std.f32.cos(a) * 0.06, 0.50 + std.f32.sin(a) * 0.06, -1.38), v(std.f32.cos(a) * 0.23, 0.50 + std.f32.sin(a) * 0.22, -1.46), 0.042) } } else { k.loft([v(0.0, 0.52, -1.24), v(0.0, 0.50, -1.38), v(0.0, 0.48, -1.54)], [0.05, 0.14, 0.0], 4) }
     k.still()
     k.retan(HIDE, LEATHER)
-    k.bust(1150u32, 0.0090)
+    k.portrait(1150u32, 0.0090)
     if far { k.far_done() } else { k.crowd(2.0) }
 }
 
@@ -1079,7 +1081,7 @@ pub fn ash_fiend(mut k: Kit) {
         let q = if i > 12 { 0.055f32 } else { 0.0 }
         let p = v(std.f32.sin(a) * 0.105, 1.86 - q + std.f32.cos(a) * 0.075, 0.24 - q)
         k.ink(if i % 3 == 0 { pale } else if i % 3 == 1 { 0x544c49 } else { 0x7d7269 }, HIDE)
-        k.lock(p, v(std.f32.sin(a) * 0.105, std.f32.cos(a) * 0.095, 0.035), v(0.0, -0.035, -0.070), if far { 0.07 } else { 0.034 })
+        k.tress(p, v(std.f32.sin(a) * 0.105, std.f32.cos(a) * 0.095, 0.035), v(0.0, -0.035, -0.070), if far { 0.07 } else { 0.034 })
     }
     k.on(TAIL, v(0.0, 1.65, -0.35))
     k.ink(ash, LEATHER)
@@ -1158,11 +1160,11 @@ pub fn infernal(mut k: Kit) {
     if far { k.fin([hinge.add(v(0.0, -0.27, 0.0)), hinge.add(out.mul(0.46)).add(v(0.0, -0.31, 0.0)), hinge.add(out.mul(0.46)).add(v(0.0, 0.18, 0.0)), hinge.add(out.mul(0.2)).add(v(0.0, 0.32, 0.0)), hinge.add(v(0.0, 0.24, 0.0))]) } else {
         let mid = hinge.add(out.mul(0.26))
         let face = v(0.60, 0.0, 0.80)
-        k.plank(mid.add(v(0.0, -0.06, 0.0)), 0.47, 0.46, 0.055, 0.0, 0.644, 0.0)
+        k.board(mid.add(v(0.0, -0.06, 0.0)), 0.47, 0.46, 0.055, 0.0, 0.644, 0.0)
         k.loft([mid.add(v(0.0, 0.16, 0.0)), mid.add(v(0.0, 0.25, 0.0)), mid.add(v(0.0, 0.32, 0.0))], [0.234, 0.19, 0.0], k.by(10, 6, 4), face, 0.13)
         // Slots, with a little of the light still in them.
         k.lit(0x7a1c06, 0.10)
-        for i in 0..k.by(3, 2, 0) { k.plank(mid.add(v(0.0, -0.05 + 0.085 * i.to_f32(), 0.0)), 0.25, 0.028, 0.066, 0.0, 0.644, 0.0) }
+        for i in 0..k.by(3, 2, 0) { k.board(mid.add(v(0.0, -0.05 + 0.085 * i.to_f32(), 0.0)), 0.25, 0.028, 0.066, 0.0, 0.644, 0.0) }
         k.ink(0x5b5148, STEEL)
         k.loft([hinge.add(v(0.0, -0.26, 0.0)), hinge.add(v(0.0, 0.22, 0.0))], [0.032, 0.032], k.by(6, 4, 3), ahead())
         k.link(mid.add(out.mul(0.17)).add(v(-0.05, -0.12, 0.01)), v(1.0, 0.1, 0.4), 0.055, 0.013, k.by(10, 6, 5), 3)
@@ -1250,7 +1252,7 @@ pub fn infernal(mut k: Kit) {
         if k.fine() { k.ink(0x3a2f2c, BONE); for j in 0..5 { let d = p[j + 1].sub(p[j]); k.link(mixv(p[j], p[j + 1], 0.5), d, 0.100 - 0.0125 * j.to_f32(), 0.011, 8, 3) } }
     }
     k.still()
-    k.bust(900u32, 0.0095)
+    k.portrait(900u32, 0.0095)
     if far { k.far_done() } else { k.crowd(3.3) }
 }
 
@@ -1320,20 +1322,20 @@ pub fn direwolf(mut k: Kit) {
             let from = v(0.0, 0.86 - 0.03 * t, z + 0.05 * chance(i * 9 + j, 4.0))
             let o = v(std.f32.sin(a), std.f32.cos(a), 0.0)
             k.ink(if std.f32.abs(q) > 0.62 { b.fur } else if (i + j) % 3 == 0 { 0x3d3b43 } else { back }, HIDE)
-            k.tuft(from, o, if t < 0.5 { 0.235 } else { 0.150 }, l * (1.0 - 0.35 * std.f32.abs(q)), v(0.0, -0.10 - 0.35 * std.f32.abs(q), -1.0), if far { 0.110 } else if k.fine() { 0.050 } else { 0.105 }, if k.fine() { 0.62 } else { 0.85 })
+            k.shag(from, o, if t < 0.5 { 0.235 } else { 0.150 }, l * (1.0 - 0.35 * std.f32.abs(q)), v(0.0, -0.10 - 0.35 * std.f32.abs(q), -1.0), if far { 0.110 } else if k.fine() { 0.050 } else { 0.105 }, if k.fine() { 0.62 } else { 0.85 })
         }
     }
     // Chest ruff.
     k.ink(pale, HIDE)
-    for i in 0..k.by(9, 4, 0) { let q = i.to_f32() / (k.by(9, 4, 2) - 1).to_f32() * 2.0 - 1.0; k.tuft(v(0.0, 0.80, 0.42), v(q * 0.62, -0.16, 1.0), 0.26, 0.17, v(0.0, -1.0, -0.15), 0.040, 0.4) }
+    for i in 0..k.by(9, 4, 0) { let q = i.to_f32() / (k.by(9, 4, 2) - 1).to_f32() * 2.0 - 1.0; k.shag(v(0.0, 0.80, 0.42), v(q * 0.62, -0.16, 1.0), 0.26, 0.17, v(0.0, -1.0, -0.15), 0.040, 0.4) }
     k.on(TAIL, v(0.0, 0.80, -0.62))
     k.ink(b.fur, HIDE)
     if far { k.loft([v(0.0, 0.84, -0.62), v(0.0, 0.70, -0.90), v(0.0, 0.48, -1.12)], [0.05, 0.095, 0.0], 4) } else {
         k.loft([v(0.0, 0.84, -0.60), v(0.0, 0.80, -0.74), v(0.0, 0.70, -0.90), v(0.0, 0.58, -1.04)], [0.048, 0.060, 0.066, 0.030], k.by(7, 4, 3))
-        for i in 0..k.by(14, 5, 0) { let t = i.to_f32() / k.by(14, 5, 1).to_f32(); let a = i.to_f32() * 2.4; let p = mixv(v(0.0, 0.82, -0.70), v(0.0, 0.58, -1.04), t); k.ink(if i % 3 == 0 { back } else if i % 3 == 1 { b.fur } else { pale }, HIDE); k.lock(p.add(v(std.f32.sin(a) * 0.045, std.f32.cos(a) * 0.045, 0.0)), v(std.f32.sin(a) * 0.045, -0.055 + std.f32.cos(a) * 0.035, -0.130), v(0.0, -0.075, -0.02), 0.038) }
+        for i in 0..k.by(14, 5, 0) { let t = i.to_f32() / k.by(14, 5, 1).to_f32(); let a = i.to_f32() * 2.4; let p = mixv(v(0.0, 0.82, -0.70), v(0.0, 0.58, -1.04), t); k.ink(if i % 3 == 0 { back } else if i % 3 == 1 { b.fur } else { pale }, HIDE); k.tress(p.add(v(std.f32.sin(a) * 0.045, std.f32.cos(a) * 0.045, 0.0)), v(std.f32.sin(a) * 0.045, -0.055 + std.f32.cos(a) * 0.035, -0.130), v(0.0, -0.075, -0.02), 0.038) }
     }
     k.still()
-    k.bust(1150u32, 0.0056)
+    k.portrait(1150u32, 0.0056)
     if far { k.far_done() } else { k.crowd(1.25, 2.4) }
 }
 
@@ -1407,10 +1409,10 @@ pub fn rotbear(mut k: Kit) {
         let a = 3.0 * (chance(i, 2.0) - 0.5)
         if a > 0.35 && z < 0.42 && z > -0.45 { continue }
         k.ink(if i % 3 == 0 { b.fur } else if i % 3 == 1 { back } else { 0x54432f }, HIDE)
-        k.tuft(v(0.0, 1.15, z), v(std.f32.sin(a), std.f32.cos(a), 0.0), 0.50, 0.26, v(0.0, -0.35 * std.f32.abs(a), -1.0), if k.fine() { 0.070 } else { 0.110 }, 0.42)
+        k.shag(v(0.0, 1.15, z), v(std.f32.sin(a), std.f32.cos(a), 0.0), 0.50, 0.26, v(0.0, -0.35 * std.f32.abs(a), -1.0), if k.fine() { 0.070 } else { 0.110 }, 0.42)
     }
     k.ink(back, HIDE)
-    for i in 0..k.by(13, 6, 0) { let q = i.to_f32() / (k.by(13, 6, 2) - 1).to_f32() * 2.0 - 1.0; k.tuft(v(0.0, 1.26, 0.86), v(q * 1.0, -0.55 + 0.35 * std.f32.abs(q), 0.55), 0.38, 0.27, v(0.0, -1.0, 0.0), if k.fine() { 0.062 } else { 0.100 }, 0.35) }
+    for i in 0..k.by(13, 6, 0) { let q = i.to_f32() / (k.by(13, 6, 2) - 1).to_f32() * 2.0 - 1.0; k.shag(v(0.0, 1.26, 0.86), v(q * 1.0, -0.55 + 0.35 * std.f32.abs(q), 0.55), 0.38, 0.27, v(0.0, -1.0, 0.0), if k.fine() { 0.062 } else { 0.100 }, 0.35) }
     // The driver, and its reins of root. The light is on in this one.
     let seat = v(0.0, 1.86, 0.70)
     toadstool(mut k, seat, v(0.03, 1.0, 0.10), 0.34, 0.46, 0x7e3a1e, 0x9bdc4a, 0.13)
@@ -1437,7 +1439,7 @@ pub fn rotbear(mut k: Kit) {
         toadstool(mut k, at, v(at.x * 0.9, 0.8, at.z * 0.15), q, q * (0.9 + 0.5 * chance(i, 4.0)), [0x7e3a1eu32, 0x8a6a34, 0x5c3226, 0x6d7a3a][i % 4], 0x9bdc4a, 0.13)
     }
     k.still()
-    k.bust(1300u32, 0.0095)
+    k.portrait(1300u32, 0.0095)
     if far { k.far_done() } else { k.crowd(1.9, 1.8) }
 }
 
@@ -1700,7 +1702,7 @@ pub fn gorgeworm(mut k: Kit) {
     // The feelers it has instead of eyes, still warm.
     k.lit(0xff9a28, 0.40)
     k.mat = SKIN
-    for i in 0..2 { let s = side(i); let r = worm_r(0.05); let c = worm(0.05).add(v(s * r * 0.62, 0.0, 0.0)).add(au.mul(r * 0.80)); if far { k.loft([c, c.add(v(s * 0.04, 0.10, 0.03))], [0.045, 0.045], 3) } else { for j in 0..3 { k.bead(worm(0.05 + 0.055 * j.to_f32()).add(v(s * r * (0.66 + 0.06 * j.to_f32()), 0.0, 0.0)).add(au.mul(r * (0.79 - 0.05 * j.to_f32()))), au, 0.034 - 0.006 * j.to_f32(), 0.024, 7) } } }
+    for i in 0..2 { let s = side(i); let r = worm_r(0.05); let c = worm(0.05).add(v(s * r * 0.62, 0.0, 0.0)).add(au.mul(r * 0.80)); if far { k.loft([c, c.add(v(s * 0.04, 0.10, 0.03))], [0.045, 0.045], 3) } else { for j in 0..3 { k.stud(worm(0.05 + 0.055 * j.to_f32()).add(v(s * r * (0.66 + 0.06 * j.to_f32()), 0.0, 0.0)).add(au.mul(r * (0.79 - 0.05 * j.to_f32()))), au, 0.034 - 0.006 * j.to_f32(), 0.024, 7) } } }
     if far { k.far_done() } else { k.crowd(1.9, 1.0) }
 }
 
@@ -1847,16 +1849,16 @@ pub fn gargoyle(mut k: Kit) {
         for i in 0..k.by(6, 0, 0) { let a = -1.1 + 0.42 * i.to_f32(); let p = v(0.0, b.hip + 0.27 + 0.36 * chance(i, 3.0), 0.10); let d = v(std.f32.sin(a), 0.0, std.f32.cos(a)); k.egg(p.add(d.mul(k.skin_at(p, d, 0.35) - 0.034)), 0.052, 0.046, 0.048) }
         // Moss hanging where the rain ran.
         k.ink(0x4a6838, FOLIAGE)
-        for i in 0..k.by(10, 5, 0) { let a = -1.5 + 2.1 * chance(i, 1.0); let p = v(-0.12, y - 0.06, 0.08); let d = v(std.f32.sin(a), 0.10, std.f32.cos(a)); let q = p.add(d.mul(k.skin_at(p, d, 0.36) - 0.01)); k.lock(q, v(d.x * 0.03, -0.05, d.z * 0.03), v(0.0, -0.10 - 0.13 * chance(i, 2.0), 0.0), 0.026) }
+        for i in 0..k.by(10, 5, 0) { let a = -1.5 + 2.1 * chance(i, 1.0); let p = v(-0.12, y - 0.06, 0.08); let d = v(std.f32.sin(a), 0.10, std.f32.cos(a)); let q = p.add(d.mul(k.skin_at(p, d, 0.36) - 0.01)); k.tress(q, v(d.x * 0.03, -0.05, d.z * 0.03), v(0.0, -0.10 - 0.13 * chance(i, 2.0), 0.0), 0.026) }
         // A nest on the right shoulder. It is being very careful.
         let n = v(0.27, y + 0.115, 0.02)
         for i in 0..k.by(17, 8, 0) { let a = i.to_f32() * 2.4; let r = 0.125 + 0.025 * chance(i, 1.0); let p = n.add(v(std.f32.cos(a) * r, 0.045 * chance(i, 2.0) - 0.012, std.f32.sin(a) * r)); let t = v(-std.f32.sin(a), 0.25 * (chance(i, 3.0) - 0.5), std.f32.cos(a)); k.ink([0x5a4326u32, 0x3f2f1c, 0x75603a][i % 3], WOOD); k.loft([p.sub(t.mul(0.09)), p.add(t.mul(0.10))], [0.011, 0.007], 3) }
         k.ink(0x3f2f1c, WOOD)
         k.loft([n.add(v(0.0, -0.05, 0.0)), n.add(v(0.0, 0.03, 0.0)), n.add(v(0.0, 0.0, 0.0))], [0.09, 0.145, 0.05], k.by(9, 6, 4), ahead())
         k.ink(0x7fa3a0, BONE)
-        for i in 0..k.by(2, 1, 0) { k.bead(n.add(v(-0.045 + 0.075 * i.to_f32(), 0.040, 0.035)), v(0.2, 1.0, 0.3), 0.031, 0.040, 7) }
+        for i in 0..k.by(2, 1, 0) { k.stud(n.add(v(-0.045 + 0.075 * i.to_f32(), 0.040, 0.035)), v(0.2, 1.0, 0.3), 0.031, 0.040, 7) }
         k.ink(0x6d5546, HIDE)
-        if k.fine() { k.bead(n.add(v(0.0, 0.055, -0.045)), v(0.0, 1.0, 0.0), 0.030, 0.050, 7); k.ink(0xc08a2a, BONE); k.fang(n.add(v(0.0, 0.105, -0.036)), n.add(v(0.0, 0.150, -0.004)), 0.019); k.fang(n.add(v(0.0, 0.100, -0.028)), n.add(v(0.0, 0.108, 0.026)), 0.015) }
+        if k.fine() { k.stud(n.add(v(0.0, 0.055, -0.045)), v(0.0, 1.0, 0.0), 0.030, 0.050, 7); k.ink(0xc08a2a, BONE); k.fang(n.add(v(0.0, 0.105, -0.036)), n.add(v(0.0, 0.150, -0.004)), 0.019); k.fang(n.add(v(0.0, 0.100, -0.028)), n.add(v(0.0, 0.108, 0.026)), 0.015) }
     }
     k.on(HEAD, v(0.0, h.y, h.z - 0.18))
     // One horn left.
@@ -1878,7 +1880,7 @@ pub fn gargoyle(mut k: Kit) {
     k.still()
     if far { k.ink(0x3f5a30, FOLIAGE); k.loft([v(-0.36, y - 0.02, 0.02), v(-0.12, y + 0.12, 0.04), v(0.10, y + 0.05, 0.0)], [0.06, 0.12, 0.05], 4, ahead(), 1.2); k.ink(0x5a4326, WOOD); k.loft([v(0.27, y + 0.02, 0.02), v(0.27, y + 0.15, 0.02)], [0.07, 0.15], 5, ahead()) }
     k.retan(HIDE, STONE)
-    k.bust(1100u32, 0.0070)
+    k.portrait(1100u32, 0.0070)
     if far { k.far_done() } else { k.crowd(1.95) }
 }
 
@@ -2014,7 +2016,7 @@ pub fn sentinel(mut k: Kit) {
         k.sheet(14, 4, |u, w| { let a = u * 1.50; let l = -1.42 + w * (0.68 - 0.10 * u * u); let r = 0.256; v(c.x + r * std.f32.sin(a) * std.f32.cos(l), c.y + r * std.f32.sin(l), c.z + r * std.f32.cos(a) * std.f32.cos(l)) })
         k.ink(0x9a8250, GOLD)
         for i in 0..k.by(7, 5, 0) { let u = -0.78 + 1.56 * i.to_f32() / (k.by(7, 5, 2) - 1).to_f32(); let a = u * 1.50; let l = 0.12 + 0.16 * u * u - 0.10 * u; let d = v(std.f32.sin(a) * std.f32.cos(l), std.f32.sin(l), std.f32.cos(a) * std.f32.cos(l)); k.fang(c.add(d.mul(0.250)), c.add(d.mul(0.335)).add(v(0.0, 0.050, 0.0)), 0.013, v(0.0, -0.014, 0.0)) }
-        for i in 0..k.by(12, 0, 0) { let a = i.to_f32() * 0.5236 + 0.26; k.bead(e.add(v(std.f32.cos(a) * 0.268, std.f32.sin(a) * 0.268, 0.246)), ahead(), 0.014, 0.010, 5) }
+        for i in 0..k.by(12, 0, 0) { let a = i.to_f32() * 0.5236 + 0.26; k.stud(e.add(v(std.f32.cos(a) * 0.268, std.f32.sin(a) * 0.268, 0.246)), ahead(), 0.014, 0.010, 5) }
     }
     // A crown of quills, for when the one it is using breaks.
     for i in 0..k.by(5, 3, 3) { let q = i.to_f32() / (k.by(5, 3, 3) - 1).to_f32() * 2.0 - 1.0; let p = e.add(v(q * 0.13, 0.325 - 0.04 * q * q, -0.09)); k.ink(if i % 2 == 0 { 0xa39a86 } else { 0x7d7466 }, HIDE); k.loft([p, p.add(v(q * 0.09, 0.17, -0.05)), p.add(v(q * 0.22, 0.42 - 0.08 * std.f32.abs(q), -0.17))], [0.012, 0.046, 0.0], k.by(5, 4, 3), ahead(), 0.25) }
@@ -2024,20 +2026,20 @@ pub fn sentinel(mut k: Kit) {
     k.ink(0x4a3320, WOOD)
     k.loft([v(-0.215, 1.215, 0.18), v(0.215, 1.215, 0.18)], [0.026, 0.026], k.by(7, 4, 3))
     k.ink(0x8a7446, GOLD)
-    if k.mid() { for i in 0..2 { let s = side(i); k.bead(v(s * 0.235, 1.215, 0.18), v(1.0, 0.0, 0.0), 0.038, 0.034, 7); k.loft([v(s * 0.17, 1.215, 0.18), v(s * 0.19, 1.34, 0.12)], [0.010, 0.010], 4) } }
+    if k.mid() { for i in 0..2 { let s = side(i); k.stud(v(s * 0.235, 1.215, 0.18), v(1.0, 0.0, 0.0), 0.038, 0.034, 7); k.loft([v(s * 0.17, 1.215, 0.18), v(s * 0.19, 1.34, 0.12)], [0.010, 0.010], 4) } }
     if k.fine() { k.ink(0x2a1c18, CLOTH); for i in 0..13 { let w = 0.10 + 0.060 * i.to_f32(); let x = 0.05 * std.f32.sin(w * 5.0); let z = 0.18 - 0.62 * w * w + 0.055 * std.f32.sin(w * 9.0) + 0.013; let y = 1.205 - 1.02 * w + 0.16 * w * w; let l = 0.10 * (0.4 + 0.6 * chance(i, 2.0)); k.loft([v(x - 0.105, y, z), v(x - 0.105 + l * 2.0, y, z)], [0.0065, 0.0065], 3) } }
     k.ink(brass, GOLD)
     let hand = v(0.115, 1.075, 0.255)
     k.loft([e.add(v(0.30, -0.14, 0.05)), v(0.445, 1.30, 0.20)], [0.026, 0.020], k.by(6, 4, 3))
     k.loft([v(0.445, 1.30, 0.20), hand], [0.020, 0.014], k.by(6, 4, 3))
-    if k.mid() { k.bead(v(0.445, 1.30, 0.20), v(0.0, 0.0, 1.0), 0.034, 0.030, 7) }
+    if k.mid() { k.stud(v(0.445, 1.30, 0.20), v(0.0, 0.0, 1.0), 0.034, 0.030, 7) }
     k.ink(0xb3a892, HIDE)
     k.loft([hand.add(v(-0.018, -0.050, -0.005)), hand.add(v(0.055, 0.15, 0.040)), hand.add(v(0.16, 0.40, 0.060))], [0.006, if far { 0.060 } else { 0.044 }, 0.0], k.by(5, 4, 3), ahead(), 0.3)
     k.on(SPIN, e)
     k.ink(0x86703f, GOLD)
     k.link(e, v(0.0, 0.88, 0.48), 0.62, if far { 0.036 } else { 0.024 }, k.by(30, 14, 9), k.by(6, 3, 3))
     if k.mid() { k.link(e, v(0.72, 0.62, -0.32), 0.76, 0.019, k.by(30, 14, 8), k.by(5, 3, 3)) }
-    for i in 0..k.by(3, 3, 2) { let a = i.to_f32() * 2.0944; let p = e.add(v(std.f32.cos(a) * 0.62, -std.f32.sin(a) * 0.62 * 0.48, std.f32.sin(a) * 0.62 * 0.88)); k.lit(0xff3f94, 0.34); k.mat = GLASS; k.bead(p, v(0.0, 1.0, 0.0), 0.046, 0.055, 7); k.ink(0x86703f, GOLD); if k.fine() { k.link(p, v(std.f32.cos(a), 0.0, std.f32.sin(a)), 0.060, 0.010, 10, 4) } }
+    for i in 0..k.by(3, 3, 2) { let a = i.to_f32() * 2.0944; let p = e.add(v(std.f32.cos(a) * 0.62, -std.f32.sin(a) * 0.62 * 0.48, std.f32.sin(a) * 0.62 * 0.88)); k.lit(0xff3f94, 0.34); k.mat = GLASS; k.stud(p, v(0.0, 1.0, 0.0), 0.046, 0.055, 7); k.ink(0x86703f, GOLD); if k.fine() { k.link(p, v(std.f32.cos(a), 0.0, std.f32.sin(a)), 0.060, 0.010, 10, 4) } }
     k.still()
     if far { k.far_done() } else { k.crowd(1.9) }
 }
@@ -2080,16 +2082,16 @@ pub fn cogwork(mut k: Kit) {
         if k.fine() { k.loft([v(s * 0.23, 0.58, -0.080), v(s * 0.23, 0.36, -0.075)], [0.030, 0.030], k.by(7, 4, 3), ahead()); k.loft([v(s * 0.23, 0.36, -0.075), v(s * 0.23, 0.14, -0.065)], [0.016, 0.016], k.by(6, 3, 3), ahead()) }
         k.ink(dark, STEEL)
         k.loft([v(s * 0.23, 0.19, 0.0), v(s * 0.23, 0.10, 0.0)], [0.050, 0.068], g, ahead())
-        k.plank(v(s * 0.23, 0.050, 0.060), 0.175, 0.10, 0.33)
-        if k.fine() { k.ink(brass, GOLD); k.plank(v(s * 0.23, 0.060, 0.215), 0.185, 0.090, 0.05); for j in 0..3 { k.bead(v(s * 0.23 + (j.to_f32() - 1.0) * 0.055, 0.107, 0.215), up, 0.012, 0.010, 5) } }
+        k.board(v(s * 0.23, 0.050, 0.060), 0.175, 0.10, 0.33)
+        if k.fine() { k.ink(brass, GOLD); k.board(v(s * 0.23, 0.060, 0.215), 0.185, 0.090, 0.05); for j in 0..3 { k.stud(v(s * 0.23 + (j.to_f32() - 1.0) * 0.055, 0.107, 0.215), up, 0.012, 0.010, 5) } }
         k.arm(b, s)
         let a = b.top(s)
         let e = b.elbow(s)
         let h = b.hand(s)
         k.ink(brass, GOLD)
-        k.bead(a, v(1.0, 0.25 * s, 0.0), 0.135, 0.125, k.by(10, 6, 4))
+        k.stud(a, v(1.0, 0.25 * s, 0.0), 0.135, 0.125, k.by(10, 6, 4))
         k.loft([a, e], [0.060, 0.048], g, ahead())
-        if k.mid() { k.bead(e, v(1.0, 0.0, 0.0), 0.068, 0.070, g) }
+        if k.mid() { k.stud(e, v(1.0, 0.0, 0.0), 0.068, 0.070, g) }
         k.ink(iron, STEEL)
         k.loft([e, h], [0.042, 0.036], g, ahead())
         if k.fine() { k.loft([e.add(v(s * 0.055, 0.03, 0.0)), h.add(v(s * 0.055, 0.05, -0.03))], [0.014, 0.014], 4, ahead()); k.ink(dark, STEEL); k.link(a.add(v(s * 0.02, 0.0, 0.0)), v(1.0, 0.25 * s, 0.0), 0.138, 0.015, k.by(16, 8, 6), 4) }
@@ -2102,7 +2104,7 @@ pub fn cogwork(mut k: Kit) {
     if far { k.loft([v(0.0, 0.62, 0.0), v(0.0, 0.84, 0.0), v(0.0, 1.10, 0.0), v(0.0, 1.30, 0.0)], [0.20, 0.32, 0.32, 0.10], 7, ahead(), 0.94) } else { k.loft([v(0.0, 0.60, 0.0), v(0.0, 0.66, 0.0), v(0.0, 0.76, 0.0), v(0.0, 0.88, 0.0), v(0.0, 1.02, 0.0), v(0.0, 1.14, 0.0), v(0.0, 1.23, 0.0), v(0.0, 1.29, 0.0)], [0.17, 0.225, 0.285, 0.325, 0.335, 0.295, 0.215, 0.10], k.by(20, 9, 7), ahead(), 0.94) }
     if k.mid() {
         k.ink(dark, STEEL)
-        for i in 0..k.by(3, 2, 0) { let y = [0.70f32, 0.90, 1.155][i]; let r = [0.255f32, 0.330, 0.290][i]; k.loft([v(0.0, y - 0.020, 0.0), v(0.0, y - 0.014, 0.0), v(0.0, y + 0.014, 0.0), v(0.0, y + 0.020, 0.0)], [r, r + 0.014, r + 0.014, r], k.by(20, 8, 7), ahead(), 0.94); k.ink(0x8a6d3c, GOLD); for j in 0..k.by(14, 0, 0) { let a = j.to_f32() * 0.4488 + 0.2; k.bead(v(std.f32.cos(a) * (r + 0.014), y, std.f32.sin(a) * (r + 0.014) * 0.94), v(std.f32.cos(a), 0.0, std.f32.sin(a)), 0.011, 0.009, 4) }; k.ink(dark, STEEL) }
+        for i in 0..k.by(3, 2, 0) { let y = [0.70f32, 0.90, 1.155][i]; let r = [0.255f32, 0.330, 0.290][i]; k.loft([v(0.0, y - 0.020, 0.0), v(0.0, y - 0.014, 0.0), v(0.0, y + 0.014, 0.0), v(0.0, y + 0.020, 0.0)], [r, r + 0.014, r + 0.014, r], k.by(20, 8, 7), ahead(), 0.94); k.ink(0x8a6d3c, GOLD); for j in 0..k.by(14, 0, 0) { let a = j.to_f32() * 0.4488 + 0.2; k.stud(v(std.f32.cos(a) * (r + 0.014), y, std.f32.sin(a) * (r + 0.014) * 0.94), v(std.f32.cos(a), 0.0, std.f32.sin(a)), 0.011, 0.009, 4) }; k.ink(dark, STEEL) }
     }
     k.patina(at, green, 0.52, 7.0, 2.4)
     // A mended plate, riveted on by somebody in a hurry.
@@ -2140,7 +2142,7 @@ pub fn cogwork(mut k: Kit) {
     // The shutter: a scowl in sheet metal.
     if far { k.fin([c.add(v(-0.19, 0.03, 0.195)), c.add(v(0.19, 0.07, 0.195)), c.add(v(0.12, 0.17, 0.17)), c.add(v(-0.12, 0.17, 0.17))]) } else {
         k.sheet(10, 3, |u, w| { let x = u * 0.172; let top = std.f32.sqrt(0.0306 - x * x * 0.985); let low = 0.035 + 0.030 * u + 0.020 * u * u; let yy = top + (low - top) * w; v(c.x + x, c.y + yy, c.z + 0.198 - 0.05 * (1.0 - w) * (1.0 - w) - 0.9 * x * x) })
-        for i in 0..2 { let s = side(i); k.ink(iron, STEEL); k.bead(c.add(v(s * 0.160, 0.03, 0.10)), v(1.0, 0.0, 0.0), 0.040, 0.040, 7) }
+        for i in 0..2 { let s = side(i); k.ink(iron, STEEL); k.stud(c.add(v(s * 0.160, 0.03, 0.10)), v(1.0, 0.0, 0.0), 0.040, 0.040, 7) }
         // A moustache of split pins.
         k.ink(0x86683a, GOLD)
         for i in 0..2 { let s = side(i); k.loft([c.add(v(s * 0.012, -0.170, 0.185)), c.add(v(s * 0.095, -0.200, 0.170)), c.add(v(s * 0.190, -0.165, 0.125)), c.add(v(s * 0.225, -0.110, 0.105))], [0.026, 0.028, 0.017, 0.0], k.by(6, 4, 3)) }
@@ -2223,7 +2225,7 @@ pub fn voidling(mut k: Kit) {
         // Teeth it borrowed. They are not all from the same place.
         for i in 0..k.by(9, 5, 0) { let q = i.to_f32() / (k.by(9, 5, 2) - 1).to_f32() * 2.0 - 1.0; let x = q * 0.108; let z = 0.222 - x * x * 2.0; let w = 0.011 + 0.004 * chance(i, 1.0); k.ink([0x9a917fu32, 0x7d735c, 0x8a8488][i % 3], BONE); k.loft([v(x, 0.842, z), v(x + 0.003, 0.804 - 0.010 * chance(i, 2.0), z + 0.004)], [w * 1.3, w], k.by(5, 4, 3), ahead()); if i != 2 { k.loft([v(x * 0.94, 0.748, z - 0.006), v(x * 0.94, 0.778 + 0.010 * chance(i, 3.0), z - 0.002)], [w * 1.25, w * 0.95], k.by(5, 4, 3), ahead()) } }
         // Lesser eyes, in no particular agreement.
-        for i in 0..k.by(6, 4, 0) { let a = [-0.62f32, 0.70, -1.12, 1.20, 0.30, -0.22][i]; let y = [1.255f32, 1.240, 1.09, 1.120, 1.300, 1.325][i]; let r = [0.030f32, 0.024, 0.022, 0.026, 0.016, 0.018][i]; let from = v(0.0, y, -0.03); let d = v(std.f32.sin(a), 0.0, std.f32.cos(a)); let p = from.add(d.mul(k.skin_at(from, d, 0.22))); k.lit(0xa878ff, 0.36); k.mat = GLASS; k.bead(p, d, r, r * 0.7, 7); k.ink(0x030106, GLASS); k.bead(p.add(d.mul(r * 0.55)), d, r * 0.42, r * 0.35, 5) }
+        for i in 0..k.by(6, 4, 0) { let a = [-0.62f32, 0.70, -1.12, 1.20, 0.30, -0.22][i]; let y = [1.255f32, 1.240, 1.09, 1.120, 1.300, 1.325][i]; let r = [0.030f32, 0.024, 0.022, 0.026, 0.016, 0.018][i]; let from = v(0.0, y, -0.03); let d = v(std.f32.sin(a), 0.0, std.f32.cos(a)); let p = from.add(d.mul(k.skin_at(from, d, 0.22))); k.lit(0xa878ff, 0.36); k.mat = GLASS; k.stud(p, d, r, r * 0.7, 7); k.ink(0x030106, GLASS); k.stud(p.add(d.mul(r * 0.55)), d, r * 0.42, r * 0.35, 5) }
     }
     // A mantle torn out of the same nothing, burning where it stops.
     k.on(FLOAT, mid)
@@ -2243,7 +2245,7 @@ pub fn voidling(mut k: Kit) {
         let at = k.m.positions.len()
         if far { k.loft([p[0], p[2], p[4]], [0.065, 0.045, 0.0], 3, ahead()) } else { k.loft([p[0], p[1], p[2], p[3], p[4], p[5]], [0.066, 0.060, 0.045, 0.031, 0.018, 0.0], k.by(6, 4, 3), ahead()) }
         k.flush(at, v(0.0, 0.34, 0.0), v(0.0, 0.02, 0.0), 0x5a2ad0, 0.15, 1.6)
-        if k.fine() { k.lit(0xa878ff, 0.32); k.mat = SLIME; for j in 0..3 { let t = 0.25 + 0.55 * j.to_f32(); let g = if t < 1.0 { mixv(p[1], p[2], t) } else { mixv(p[2], p[3], t - 1.0) }; k.bead(g.add(v(q.x * (0.050 - 0.008 * t), 0.006, q.z * (0.050 - 0.008 * t))), q, 0.014 - 0.002 * j.to_f32(), 0.008, 5) } }
+        if k.fine() { k.lit(0xa878ff, 0.32); k.mat = SLIME; for j in 0..3 { let t = 0.25 + 0.55 * j.to_f32(); let g = if t < 1.0 { mixv(p[1], p[2], t) } else { mixv(p[2], p[3], t - 1.0) }; k.stud(g.add(v(q.x * (0.050 - 0.008 * t), 0.006, q.z * (0.050 - 0.008 * t))), q, 0.014 - 0.002 * j.to_f32(), 0.008, 5) } }
     }
     k.still()
     if far { k.far_done() } else { k.crowd(1.4, 1.0) }
@@ -2348,7 +2350,7 @@ pub fn starspawn(mut k: Kit) {
         k.ink(if i % 3 == 0 { 0x2d5a7a } else if i % 3 == 1 { 0x1f3c5e } else { 0x2f6f78 }, SLIME)
         let p = [root, root.add(v(x * 0.35, -l * 0.30, 0.12)), root.add(v(x * 0.75 + curl * 0.4, -l * 0.66, 0.10)), root.add(v(x * 0.70 + curl, -l * 0.95, 0.15)), root.add(v(x * 0.60 + curl * 1.7, -l * 0.98, 0.25))]
         if far { k.loft([p[0], p[1], p[4]], [0.060, 0.052, 0.0], 3, ahead()) } else { k.loft([p[0], p[1], p[2], p[3], p[4]], [0.050, 0.046, 0.034, 0.021, 0.0], k.by(5, 4, 3), ahead()) }
-        if k.fine() { k.ink(0x6f9a90, SLIME); let g = mixv(p[1], p[2], 0.40); k.bead(g.add(v(0.0, 0.0, 0.039)), ahead(), 0.014, 0.007, 5) }
+        if k.fine() { k.ink(0x6f9a90, SLIME); let g = mixv(p[1], p[2], 0.40); k.stud(g.add(v(0.0, 0.0, 0.039)), ahead(), 0.014, 0.007, 5) }
     }
     // The long arm.
     {
@@ -2377,7 +2379,7 @@ pub fn starspawn(mut k: Kit) {
         for p in sky { let from = v(0.0, b.hip + p.y * 0.92, 0.08); let d = v(std.f32.sin(p.x), 0.0, std.f32.cos(p.x)); star.push(from.add(d.mul(k.skin_at(from, d, 0.38) + 0.006))) }
         k.lit(0x9ac0ff, 0.40)
         k.mat = SLIME
-        for i in 0..sky.len() { k.bead(star[i], ahead(), 0.018 + 0.010 * chance(i, 7.0), 0.010, 5) }
+        for i in 0..sky.len() { k.stud(star[i], ahead(), 0.018 + 0.010 * chance(i, 7.0), 0.010, 5) }
         k.lit(0x5a8ae0, 0.20)
         k.mat = SLIME
         for i in 0..sky.len() - 1 { let m = mixv(star[i], star[i + 1], 0.5); let o = v(m.x, 0.0, m.z - 0.08).unit(); k.loft([star[i], m.add(o.mul(0.018)), star[i + 1]], [0.0045, 0.0045, 0.0045], 3) }
@@ -2389,7 +2391,7 @@ pub fn starspawn(mut k: Kit) {
     k.tatter(v(0.0, b.hip + 0.08, 0.02), 0.60, 0.36, 0.44, 0.88, 0.75, 5.55, 0.60, 4.4)
     k.flush(at, v(0.0, b.hip - 0.1, 0.0), v(0.0, b.hip - 0.5, 0.0), 0x6a3560, 0.0, 1.5)
     k.still()
-    k.bust(1000u32, 0.0085)
+    k.portrait(1000u32, 0.0085)
     if far { k.far_done() } else { k.crowd(2.6) }
 }
 
@@ -2410,11 +2412,11 @@ pub fn anomaly(mut k: Kit) {
         let o = v(0.05 * std.f32.sin(i.to_f32() * 2.3), 0.0, 0.05 * std.f32.cos(i.to_f32() * 1.7))
         let turn = 0.55 * i.to_f32()
         k.ink(if spin { 0x141022 } else { 0x1d1733 }, STEEL)
-        if k.fine() { k.block(v(o.x, y, o.z), q, h * 0.88, q, 0.0, turn, 0.0) } else { k.plank(v(o.x, y, o.z), q, h * 0.88, q, 0.0, turn, 0.0) }
+        if k.fine() { k.block(v(o.x, y, o.z), q, h * 0.88, q, 0.0, turn, 0.0) } else { k.board(v(o.x, y, o.z), q, h * 0.88, q, 0.0, turn, 0.0) }
         // The cut faces.
         k.lit(0xc82a9c, if spin { 0.22 } else { 0.17 })
         k.mat = GLASS
-        k.plank(v(o.x, y, o.z), q * 0.90, h * 0.99, q * 0.90, 0.0, turn, 0.0)
+        k.board(v(o.x, y, o.z), q * 0.90, h * 0.99, q * 0.90, 0.0, turn, 0.0)
         // Writing round the edge, and on the middle slice, something to read it with.
         for f in 0..4 {
             let a = f.to_f32() * 1.5708 + turn
@@ -2430,7 +2432,7 @@ pub fn anomaly(mut k: Kit) {
             } else if k.fine() {
                 k.lit(0x8a4ab0, 0.10)
                 k.mat = STEEL
-                for j in 0..4 { let u = -0.20 + 0.13 * j.to_f32() + 0.03 * chance(i * 7 + f * 3 + j, 1.0); let l = 0.018 + 0.028 * chance(i * 5 + f + j, 2.0); let g = p.add(d.mul(0.004)).add(x.mul(u)); k.plank(g, 0.012, l * 1.6, 0.010, 0.0, a, 0.0); if chance(i + f + j, 3.0) > 0.45 { k.plank(g.add(x.mul(l * 0.6)).add(v(0.0, l * 0.5, 0.0)), l * 1.3, 0.011, 0.010, 0.0, a, 0.0) } }
+                for j in 0..4 { let u = -0.20 + 0.13 * j.to_f32() + 0.03 * chance(i * 7 + f * 3 + j, 1.0); let l = 0.018 + 0.028 * chance(i * 5 + f + j, 2.0); let g = p.add(d.mul(0.004)).add(x.mul(u)); k.board(g, 0.012, l * 1.6, 0.010, 0.0, a, 0.0); if chance(i + f + j, 3.0) > 0.45 { k.board(g.add(x.mul(l * 0.6)).add(v(0.0, l * 0.5, 0.0)), l * 1.3, 0.011, 0.010, 0.0, a, 0.0) } }
             }
         }
     }
@@ -2438,7 +2440,7 @@ pub fn anomaly(mut k: Kit) {
     k.on(SPIN, c)
     k.lit(0xff8ade, 0.30)
     k.mat = GLASS
-    k.plank(c, 0.13, w * 1.22, 0.13, 0.0, 0.4, 0.0)
+    k.board(c, 0.13, w * 1.22, 0.13, 0.0, 0.4, 0.0)
     // Pieces it has not found a place for.
     k.on(ORBIT, c)
     for i in 0..k.by(11, 8, 4) {
@@ -2447,11 +2449,11 @@ pub fn anomaly(mut k: Kit) {
         let q = (if far { 0.12 } else { 0.06 }) + 0.075 * chance(i, 2.0)
         let p = v(std.f32.cos(a) * r, c.y + std.f32.sin(a * 3.0) * 0.36, std.f32.sin(a) * r)
         k.ink(0x1d1733, STEEL)
-        k.plank(p, q, q, q, 0.3 + a, a, 0.2)
+        k.board(p, q, q, q, 0.3 + a, a, 0.2)
         k.lit(0xc82a9c, 0.24)
         k.mat = GLASS
         let g = v(-std.f32.cos(a), 0.0, -std.f32.sin(a)).mul(q * 0.16)
-        k.plank(p.add(g), q * 0.86, q * 0.86, q * 0.86, 0.3 + a, a, 0.2)
+        k.board(p.add(g), q * 0.86, q * 0.86, q * 0.86, 0.3 + a, a, 0.2)
     }
     k.still()
 }
@@ -2515,7 +2517,7 @@ pub fn frost_revenant(mut k: Kit) {
             let p = v(s * (0.350 - 0.11 * r.to_f32()), y + 0.070 + 0.060 * r.to_f32() - 0.04 * std.f32.abs(s), 0.055 + o * (0.215 - 0.05 * r.to_f32()))
             k.ink([0x5f686eu32, 0x454d55, 0x7f8a90][(i + r) % 3], HIDE)
             let l = (0.21 + 0.10 * chance(i + 40 * r, 1.0)) * (if o > 0.6 { 0.70 } else { 1.0 })
-            k.lock(p, v(s * l * 0.55, l * 0.20, o * l * 0.55), v(s * l * 0.15, -l * 0.85, o * l * 0.10), if far { 0.115 } else if k.fine() { 0.050 } else { 0.082 })
+            k.tress(p, v(s * l * 0.55, l * 0.20, o * l * 0.55), v(s * l * 0.15, -l * 0.85, o * l * 0.10), if far { 0.115 } else if k.fine() { 0.050 } else { 0.082 })
         }
     }
     // The cloak has frozen in the wind of some other night.
@@ -2552,7 +2554,7 @@ pub fn frost_revenant(mut k: Kit) {
     k.ink(0x232d36, STEEL)
     k.loft([v(h.x, h.y, h.z - 0.17), v(h.x, h.y, h.z + 0.12)], [0.020, 0.022], k.by(7, 4, 3))
     k.loft([v(h.x - 0.15, h.y + 0.02, h.z + 0.15), v(h.x, h.y, h.z + 0.12), v(h.x + 0.15, h.y + 0.02, h.z + 0.15)], [0.016, 0.028, 0.016], k.by(6, 4, 3))
-    if k.mid() { k.bead(v(h.x, h.y, h.z - 0.19), ahead(), 0.032, 0.030, 7) }
+    if k.mid() { k.stud(v(h.x, h.y, h.z - 0.19), ahead(), 0.032, 0.030, 7) }
     let s0 = v(h.x, h.y, h.z + 0.13)
     let s1 = v(h.x, h.y + 0.10, h.z + 1.30)
     let from = k.m.positions.len()
@@ -2561,7 +2563,7 @@ pub fn frost_revenant(mut k: Kit) {
     for i in 0..k.by(7, 4, 0) { let t = 0.12 + 0.62 * i.to_f32() / 7.0; let s = side(i); let p = mixv(s0, s1, t); k.gemstone(p, p.add(v(s * (0.15 - 0.05 * t), 0.015, 0.16)), 0.030, 0.6, 5) }
     k.flush(from, s0, s1, rime, 0.16, 1.0)
     k.still()
-    k.bust(1000u32, 0.0062)
+    k.portrait(1000u32, 0.0062)
     if far { k.far_done() } else { k.crowd(2.05) }
 }
 
@@ -2638,10 +2640,10 @@ pub fn drowned(mut k: Kit) {
     if k.mid() { k.ink(0x5c3a34, CLOTH); for i in 0..2 { let s = side(i); let x = s * 0.205; k.loft([v(s * 0.10, y + 0.05, 0.215), v(x * 0.90, y - 0.13, 0.270), v(x * 1.18, y - 0.36, 0.205)], [0.030, 0.072, 0.012], k.by(4, 4, 3), ahead(), 0.22) } }
     k.still()
     k.ink(0x9a7a3a, GOLD)
-    if k.fine() { for i in 0..4 { k.bead(v(0.245 - 0.012 * i.to_f32(), y - 0.20 - 0.075 * i.to_f32(), 0.235), ahead(), 0.017, 0.010, 7) } }
+    if k.fine() { for i in 0..4 { k.stud(v(0.245 - 0.012 * i.to_f32(), y - 0.20 - 0.075 * i.to_f32(), 0.235), ahead(), 0.017, 0.010, 7) } }
     // Rope for a belt.
     k.ink(0x5f5134, WOOD)
-    if k.mid() { for i in 0..k.by(2, 1, 0) { k.link(v(0.0, b.hip + 0.015 + 0.036 * i.to_f32(), 0.045), v(0.04 - 0.08 * i.to_f32(), 1.0, 0.16), 0.275, 0.020, k.by(14, 9, 5), 3) }; k.lock(v(0.12, b.hip + 0.0, 0.30), v(0.02, -0.12, 0.04), v(0.0, -0.18, -0.02), 0.022) }
+    if k.mid() { for i in 0..k.by(2, 1, 0) { k.link(v(0.0, b.hip + 0.015 + 0.036 * i.to_f32(), 0.045), v(0.04 - 0.08 * i.to_f32(), 1.0, 0.16), 0.275, 0.020, k.by(14, 9, 5), 3) }; k.tress(v(0.12, b.hip + 0.0, 0.30), v(0.02, -0.12, 0.04), v(0.0, -0.18, -0.02), 0.022) }
     for i in 0..k.by(8, 4, 0) { let a = if i % 4 == 0 { 0.9 + 1.2 * chance(i, 1.0) } else { -0.5 - 2.0 * chance(i, 1.0) }; let from = v(0.0, b.hip + 0.22 + 0.40 * chance(i, 2.0), 0.06); let d = v(std.f32.sin(a), 0.18, std.f32.cos(a)).unit(); let p = from.add(d.mul(k.skin_at(from, d, 0.30) + 0.004)); k.barnacle(p, d, 0.017 + 0.020 * chance(i, 3.0), if i % 3 == 0 { 0x6a5a54 } else { 0x7c7a68 }) }
     // His only friend, on the right shoulder, giving orders.
     let p = v(0.215, y + 0.115, 0.075)
@@ -2656,7 +2658,7 @@ pub fn drowned(mut k: Kit) {
         k.loft([w, w.add(v(s * 0.018, 0.055 * big, 0.012)), w.add(v(s * -0.020, 0.155 * big, 0.020))], [0.024 * big, 0.052 * big, 0.0], k.by(7, 4, 3), ahead(), 0.6)
         if k.mid() { k.loft([w.add(v(s * -0.012, 0.030 * big, 0.0)), w.add(v(s * -0.052, 0.080 * big, 0.012)), w.add(v(s * -0.040, 0.145 * big, 0.020))], [0.018 * big, 0.022 * big, 0.0], k.by(6, 3, 3)) }
         k.ink(0x8a3418, CHITIN)
-        if k.fine() { for j in 0..3 { let z = -0.035 + 0.034 * j.to_f32(); k.loft([p.add(v(s * 0.070, 0.0, z)), p.add(v(s * 0.140, 0.030, z * 1.6)), p.add(v(s * 0.165, -0.060, z * 2.0))], [0.010, 0.009, 0.0], 4) }; k.loft([p.add(v(s * 0.028, 0.03, 0.055)), p.add(v(s * 0.034, 0.080, 0.070))], [0.007, 0.007], 4, ahead()); k.ink(0x0a0808, GLASS); k.bead(p.add(v(s * 0.035, 0.090, 0.072)), v(0.0, 1.0, 0.0), 0.014, 0.015, 6); k.ink(0x8a3418, CHITIN) }
+        if k.fine() { for j in 0..3 { let z = -0.035 + 0.034 * j.to_f32(); k.loft([p.add(v(s * 0.070, 0.0, z)), p.add(v(s * 0.140, 0.030, z * 1.6)), p.add(v(s * 0.165, -0.060, z * 2.0))], [0.010, 0.009, 0.0], 4) }; k.loft([p.add(v(s * 0.028, 0.03, 0.055)), p.add(v(s * 0.034, 0.080, 0.070))], [0.007, 0.007], 4, ahead()); k.ink(0x0a0808, GLASS); k.stud(p.add(v(s * 0.035, 0.090, 0.072)), v(0.0, 1.0, 0.0), 0.014, 0.015, 6); k.ink(0x8a3418, CHITIN) }
     }
     // He never let go of the anchor.
     k.arm(b, 1.0)
@@ -2674,7 +2676,7 @@ pub fn drowned(mut k: Kit) {
     k.ink(0x3a2e28, STEEL)
     for i in 0..k.by(6, 0, 0) { let q = i.to_f32(); let o = h.sub(up.mul(0.335)).add(v(0.0, -0.062 * q, -0.020 * q)); k.link(o, if i % 2 == 0 { v(0.0, 0.25, 1.0) } else { v(1.0, 0.0, 0.0) }, 0.032, 0.0100, 6, 3) }
     k.still()
-    k.bust(1050u32, 0.0062)
+    k.portrait(1050u32, 0.0062)
     if far { k.far_done() } else { k.crowd(1.75) }
 }
 
@@ -2820,10 +2822,10 @@ pub fn cultist(mut k: Kit) {
     for i in 0..3 { let a = i.to_f32() * 2.0944 + 0.5; let d = v(std.f32.cos(a), 0.0, std.f32.sin(a)); if far { k.loft([v(h.x, 1.96, h.z), top.add(d.mul(0.15)), top.add(d.mul(0.03)).add(v(0.0, 0.22, 0.0))], [0.025, 0.022, 0.0], 3, ahead()) } else { k.loft([v(h.x, 1.97, h.z), top.add(d.mul(0.130)).add(v(0.0, -0.09, 0.0)), top.add(d.mul(0.145)).add(v(0.0, 0.06, 0.0)), top.add(d.mul(0.055)).add(v(0.0, 0.215, 0.0))], [0.016, 0.017, 0.014, 0.0], k.by(6, 4, 3), ahead()) } }
     k.lit(0xff2a3c, 0.36)
     k.mat = GLASS
-    k.bead(top, v(0.0, 1.0, 0.0), if far { 0.085 } else { 0.062 }, 0.105, 9)
+    k.stud(top, v(0.0, 1.0, 0.0), if far { 0.085 } else { 0.062 }, 0.105, 9)
     k.lit(0xff9a70, 0.34)
     if k.fine() { for i in 0..3 { let a = i.to_f32() * 2.0944 + 1.5; let d = v(std.f32.cos(a) * 0.05, 0.0, std.f32.sin(a) * 0.05); k.fang(top.add(d).add(v(0.0, 0.03, 0.0)), top.add(d.mul(0.3)).add(v(0.0, 0.15, 0.0)), 0.020) } }
     k.still()
-    k.bust(1000u32, 0.0058)
+    k.portrait(1000u32, 0.0058)
     if far { k.far_done() } else { k.crowd(2.2) }
 }

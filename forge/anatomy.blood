@@ -562,7 +562,7 @@ pub fn Kit.fang(mut k: Kit, a: bloodshot.V3, b: bloodshot.V3, r: f32, hook: bloo
 }
 
 /// A lock of fur, hair or weed: a flat, tapering curl.
-pub fn Kit.lock(mut k: Kit, a: bloodshot.V3, way: bloodshot.V3, droop: bloodshot.V3, wide: f32) {
+pub fn Kit.tress(mut k: Kit, a: bloodshot.V3, way: bloodshot.V3, droop: bloodshot.V3, wide: f32) {
     let up = way.cross(droop)
     let u = if up.length() < 0.0001 { v(1.0, 0.0, 0.0) } else { up.cross(way).unit() }
     let m = a.add(way.mul(0.5)).add(droop.mul(0.28))
@@ -974,7 +974,7 @@ pub fn Kit.flush(mut k: Kit, from: u64, a: bloodshot.V3, b: bloodshot.V3, color:
     }
 }
 /// A box with square edges, twelve triangles at every distance: planks, plates, print.
-pub fn Kit.plank(mut k: Kit, c: bloodshot.V3, w: f32, h: f32, d: f32, rx: f32 = 0.0, ry: f32 = 0.0, rz: f32 = 0.0) {
+pub fn Kit.board(mut k: Kit, c: bloodshot.V3, w: f32, h: f32, d: f32, rx: f32 = 0.0, ry: f32 = 0.0, rz: f32 = 0.0) {
     k.m.push_box_xform(v(w, h, d), rot(c, rx, ry, rz), 1.0)
     k.seal()
 }
@@ -1012,10 +1012,10 @@ pub fn Kit.skin_at(k: Kit, from: bloodshot.V3, out: bloodshot.V3, guess: f32) ->
     t
 }
 /// A lock of fur rooted in the skin: out of the body along `out`, then over the way `comb` goes.
-pub fn Kit.tuft(mut k: Kit, from: bloodshot.V3, out: bloodshot.V3, guess: f32, long: f32, comb: bloodshot.V3, wide: f32, stand: f32 = 0.55) {
+pub fn Kit.shag(mut k: Kit, from: bloodshot.V3, out: bloodshot.V3, guess: f32, long: f32, comb: bloodshot.V3, wide: f32, stand: f32 = 0.55) {
     let o = out.unit()
     let p = from.add(o.mul(k.skin_at(from, o, guess) - wide * 0.35))
-    k.lock(p, o.mul(long * stand).add(comb.mul(long * 0.55)), comb.mul(long * 0.45).sub(o.mul(long * stand * 0.35)), wide)
+    k.tress(p, o.mul(long * stand).add(comb.mul(long * 0.55)), comb.mul(long * 0.45).sub(o.mul(long * stand * 0.35)), wide)
 }
 /// A barnacle: a chalk cone with a hole in it.
 pub fn Kit.barnacle(mut k: Kit, p: bloodshot.V3, out: bloodshot.V3, r: f32, shell: u32) {
@@ -1027,7 +1027,7 @@ pub fn Kit.barnacle(mut k: Kit, p: bloodshot.V3, out: bloodshot.V3, r: f32, shel
     k.loft([p.add(o.mul(r * 0.85)), p.add(o.mul(r * 0.35))], [r * 0.52, 0.0], n, ahead())
 }
 /// Egg, pearl, berry: a small closed bead stretched along `up`.
-pub fn Kit.bead(mut k: Kit, p: bloodshot.V3, up: bloodshot.V3, r: f32, long: f32, sides: u64 = 6) {
+pub fn Kit.stud(mut k: Kit, p: bloodshot.V3, up: bloodshot.V3, r: f32, long: f32, sides: u64 = 6) {
     let u = up.unit().mul(long)
     // Under six sides it is a stud or a spark, and five points round it would never be seen.
     if k.lod == 0u64 && sides > 5 { k.loft([p.sub(u), p.sub(u.mul(0.62)), p.add(u.mul(0.05)), p.add(u.mul(0.70)), p.add(u)], [0.0, r * 0.78, r, r * 0.68, 0.0], sides, ahead()) } else { k.loft([p.sub(u), p, p.add(u)], [0.0, r, 0.0], if k.lod == 0u64 { sides } else { std.num.min(sides, 4u64) }, ahead()) }
@@ -1035,7 +1035,7 @@ pub fn Kit.bead(mut k: Kit, p: bloodshot.V3, up: bloodshot.V3, r: f32, long: f32
 
 /// At full detail a small head on a big body loses its face when the whole shell is simplified at once.
 /// This fires all that moves with the head by itself, with `tris` triangles of its own. Call before `crowd`.
-pub fn Kit.bust(mut k: Kit, tris: u32, cell: f32) {
+pub fn Kit.portrait(mut k: Kit, tris: u32, cell: f32) {
     if k.lod != 0u64 { return }
     let c = Clay { lumps: [], inks: k.clay.inks.clone(), seed: 0u32 }
     let rest: Vec<Lump> = []
