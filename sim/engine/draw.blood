@@ -25,6 +25,10 @@ const PROP_H: [f32; 39] = [
     6.0, 4.5, 18.5, 36.0, 37.0, 11.0, 4.0, 3.5, 1.4, 6.0, 4.0, 2.4, 4.8, 9.0, 2.2, 10.8, 6.0, 10.5, 3.2
 ]
 
+/// Size to cull and detail each colossus by. Some are far longer than they are tall, and one judged by its height
+/// alone is gone as soon as its middle leaves the screen, with its tail still across half of it.
+const COLOSSUS_SPAN: [f32; 8] = [56.0, 46.0, 74.0, 40.0, 54.0, 56.0, 40.0, 42.0]
+
 @inline
 priv fn Canvas.seen(c: Canvas, x: f32, y: f32, z: f32, r: f32) -> bool {
     for p in 0..5 {
@@ -80,7 +84,7 @@ pub fn Canvas.paint(mut c: Canvas, w: World) {
     for b in w.bosses {
         let q = CREATURE[b.kind.to_u64()]
         let pace = if b.awake { 1.0 } else { 0.15 }
-        c.add(b.kind.to_u64(), q.tall, true, [b.x, b.y, b.z, b.yaw, 1.0, b.t * q.gait * pace, b.flash * 0.35, 0.0, 0.0, if b.dead > 0.0 { std.f32.min(0.8, b.dead * 0.3) } else if b.burn > 0.1 { 0.12 } else { 0.0 }, if b.dead > 0.0 { b.dead * 0.1 } else { 0.0 }, pace])
+        c.add(b.kind.to_u64(), COLOSSUS_SPAN[b.kind.to_u64() - 26], true, [b.x, b.y, b.z, b.yaw, 1.0, b.t * q.gait * pace, b.flash * 0.35, 0.0, 0.0, if b.dead > 0.0 { std.f32.min(0.8, b.dead * 0.3) } else if b.burn > 0.1 { 0.12 } else { 0.0 }, if b.dead > 0.0 { b.dead * 0.1 } else { 0.0 }, pace])
     }
     // Servants.
     for p in w.pets {
