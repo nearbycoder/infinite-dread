@@ -243,22 +243,30 @@ pub fn gravebow(mut k: Kit) {
         k.loft([c.add(v(0.0, -0.17, 0.16)), c.add(v(0.0, -0.04, 0.20)), c.add(v(0.0, 0.05, 0.19))], [0.05, 0.085, 0.06], 3, ahead(), 0.5)
         k.glints(c.add(v(0.0, 0.015, 0.235)), 0.055, 0.024, 0.018, 0.2, 0x4cffd0, 0.6)
     } else {
-        k.rough(0.006, 13.0)
-        k.blend(0.05)
-        k.egg(c.add(v(0.0, 0.01, -0.045)), 0.190, 0.225, 0.205)
-        k.limb(c.add(v(0.0, 0.13, -0.08)), c.add(v(0.02, 0.235, -0.26)), 0.115, 0.062)
-        k.limb(c.add(v(0.02, 0.235, -0.26)), c.add(v(0.05, 0.10, -0.46)), 0.062, 0.012)
-        k.blend(0.03)
-        k.ring(c.add(v(0.0, -0.215, -0.03)), v(0.0, 1.0, 0.12), 0.165, 0.050, 0.95)
-        k.rough(0.0, 1.0)
-        k.ink(0x070d0f, CLOTH)
-        k.carve()
-        k.blend(0.012)
-        k.egg(c.add(v(0.0, -0.025, 0.09)), 0.138, 0.185, 0.215)
-        k.fill()
-        k.ink(0x48726f, CLOTH)
-        k.blend(0.006)
-        k.ring(c.add(v(0.0, -0.01, 0.135)), v(0.0, 0.10, 1.0), 0.146, 0.013, 1.30)
+        if k.fine() {
+            k.rough(0.006, 13.0)
+            k.blend(0.05)
+            k.egg(c.add(v(0.0, 0.01, -0.045)), 0.190, 0.225, 0.205)
+            k.limb(c.add(v(0.0, 0.13, -0.08)), c.add(v(0.02, 0.235, -0.26)), 0.115, 0.062)
+            k.limb(c.add(v(0.02, 0.235, -0.26)), c.add(v(0.05, 0.10, -0.46)), 0.062, 0.012)
+            k.blend(0.03)
+            k.ring(c.add(v(0.0, -0.215, -0.03)), v(0.0, 1.0, 0.12), 0.165, 0.050, 0.95)
+            k.rough(0.0, 1.0)
+            k.ink(0x070d0f, CLOTH)
+            k.carve()
+            k.blend(0.012)
+            k.egg(c.add(v(0.0, -0.025, 0.09)), 0.138, 0.185, 0.215)
+            k.fill()
+            k.ink(0x48726f, CLOTH)
+            k.blend(0.006)
+            k.ring(c.add(v(0.0, -0.01, 0.135)), v(0.0, 0.10, 1.0), 0.146, 0.013, 1.30)
+        } else {
+            // Hollow clay simplifies into a paper hat, so further off the hood is one sweep from peak to brim.
+            let u = v(0.0, 1.0, 0.0)
+            k.loft([c.add(v(0.05, 0.10, -0.46)), c.add(v(0.02, 0.205, -0.27)), c.add(v(0.0, 0.085, -0.13)), c.add(v(0.0, 0.0, -0.01)), c.add(v(0.0, -0.015, 0.095))], [0.0, 0.080, 0.195, 0.222, 0.178], 8, u)
+            k.ink(0x070d0f, CLOTH)
+            k.loft([c.add(v(0.0, -0.02, 0.060)), c.add(v(0.0, -0.02, 0.099))], [0.10, 0.150], 8, u)
+        }
         k.deathshead(c.add(v(0.0, -0.02, 0.045)), 0.138, 0x8d978a, 0x3cf5c0, 0.42, 0.16, 0.0, 0.30)
         if k.fine() { k.skeleton(b, bone) } else { k.bones(b, bone) }
     }
@@ -2407,10 +2415,12 @@ pub fn anomaly(mut k: Kit) {
     for i in 0..n {
         let y = c.y - w * 0.5 + h * (i.to_f32() + 0.5) + (i.to_f32() - (n - 1).to_f32() * 0.5) * 0.012
         let spin = i % 2 == 0
-        k.on(if spin { SPIN } else { ORBIT }, v(0.0, if spin { c.y } else { c.y + 0.9 * i.to_f32() }, 0.0))
+        k.on(if spin { SPIN } else { ORBIT }, c)
         let q = w * (if spin { 1.0 } else { 0.94 })
-        let o = v(0.05 * std.f32.sin(i.to_f32() * 2.3), 0.0, 0.05 * std.f32.cos(i.to_f32() * 1.7))
-        let turn = 0.55 * i.to_f32()
+        // No two slow ones start from the same place.
+        let late: f32 = if spin { 0.0 } else { 0.9 * i.to_f32() }
+        let o = spun(v(0.05 * std.f32.sin(i.to_f32() * 2.3), 0.0, 0.05 * std.f32.cos(i.to_f32() * 1.7)), 0.0, late, 0.0)
+        let turn = 0.55 * i.to_f32() + late
         k.ink(if spin { 0x141022 } else { 0x1d1733 }, STEEL)
         if k.fine() { k.block(v(o.x, y, o.z), q, h * 0.88, q, 0.0, turn, 0.0) } else { k.board(v(o.x, y, o.z), q, h * 0.88, q, 0.0, turn, 0.0) }
         // The cut faces.
@@ -2699,7 +2709,10 @@ pub fn cultist(mut k: Kit) {
         k.tatter(v(0.0, 0.98, -0.01), 0.90, 0.19, 0.44, 0.90, 0.55, 5.73, 0.3, 3.3)
         k.still()
         k.loft([v(0.0, 0.92, 0.0), v(0.0, 1.18, 0.0), v(0.0, 1.40, 0.0), v(0.0, 1.50, 0.0)], [0.19, 0.225, 0.28, 0.12], 6, ahead(), 0.75)
-        k.far_arms(b, 1.7)
+        // Sleeves to the wrist, and a little of the hand.
+        k.far_arms(Body { chest: 0.23, waist: 0.18, arm: 0.62, reach: 1.0, skin: red, cloth: red, head: 0.16, skin_mat: CLOTH }, 1.7)
+        k.ink(b.skin, SKIN)
+        for i in 0..2 { let s = side(i); let h = b.hand(s); let d = h.sub(b.elbow(s)).unit(); k.arm(b, s); k.fang(h.add(d.mul(0.02)), h.add(d.mul(0.17)), 0.060) }
         k.on(HEAD, hub)
         k.ink(0x5a1420, CLOTH)
         k.loft([v(0.0, 1.42, 0.02), v(0.0, 1.60, 0.0), v(0.0, 1.82, -0.03), v(0.03, 2.14, -0.16)], [0.19, 0.215, 0.145, 0.0], 5, ahead())
