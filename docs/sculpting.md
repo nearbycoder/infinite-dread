@@ -39,6 +39,16 @@ Thin or sharp things skip the clay: `blade`, `sheet` (cloth from a function), `f
 
 `anatomy.blood` holds bodies: `legs`, `arms`, `torso`, `face`, `skull`, `skeleton`, `wings`, `beast`, `muzzle`, `horns`, `pauldron`, `sword`.
 
+## Giants
+
+`masonry.blood` builds the small, human-sized things that make a huge thing look huge, as plain triangles. Everything stands on a `Site`, so a street can hang off a spider: `bastion`, `house`, `window`, `hull`, `folk`, `ladder`, `links`, `lamp`, `hanging`, `hawser`, `snag`.
+
+Sculpt a giant at about three metres and finish with `k.grow(s)`. It moves at the size it was sculpted, so limbs bend where they should. `s` is remembered in halves, up to 31.
+
+Add a weather code to a material, as in `k.ink(0x33291f, STONE + ASH)`, and whatever faces the sky gathers `SNOW`, `MOSSY`, `SAND`, `ASH` and so on.
+
+A colossus also needs its size in `COLOSSUS_SPAN` in `sim/engine/draw.blood`, or it vanishes while part of it is still on screen.
+
 ## What good looks like
 
 1. The silhouette names the model at thirty metres.

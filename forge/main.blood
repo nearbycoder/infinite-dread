@@ -48,6 +48,7 @@ priv fn Forge.make(mut f: Forge, name: str, build: fn(mut Kit) -> (), ao: f32 = 
                 k.glaze(coarse, body, cell * 0.5)
             }
         }
+        k.weather()
         if ao > 0.0 { k.occlude(ao, ground) }
         k.settle()
         f.verts += k.m.positions.len()

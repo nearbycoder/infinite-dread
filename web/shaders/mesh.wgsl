@@ -47,8 +47,12 @@ fn marks(i: In) -> u32 { return u32(i.at.w * 65535.0 + 0.5); }
 fn rest(i: In) -> vec3f { return i.lo.xyz + i.at.xyz * i.size.xyz; }
 fn unfold(e: vec2f) -> vec3f { var n = vec3f(e, 1.0 - abs(e.x) - abs(e.y)); let t = max(-n.z, 0.0); n.x += select(t, -t, n.x >= 0.0); n.y += select(t, -t, n.y >= 0.0); return normalize(n); }
 fn place(i: In) -> Pose {
+  // Colossi keep how far they were grown, in halves, above the limb's five bits. They move at the size they were
+  // sculpted, take half the stride for their height, and lean their whole weight over each step.
+  let limb = marks(i) >> 5u; let g = max(1.0, f32(limb >> 5u) * 0.5); let big = select(0.0, i.c.w, g > 1.5); let ph = i.b.y;
   // The hole borrows the orb and pulls it into a ball.
-  let q = rest(i); var m = animate(select(q, normalize(q) * 0.5, i.c.y < -0.5), vec4f(f32(marks(i) >> 5u), i.lo.xyz + i.piv.xyz * i.size.xyz), i.b.y, i.c.w, i.a.xyz);
+  let q = rest(i); var m = animate(select(q / g, normalize(q) * 0.5, i.c.y < -0.5), vec4f(f32(limb & 31u), (i.lo.xyz + i.piv.xyz * i.size.xyz) / g), ph, i.c.w - 0.5 * big, i.a.xyz); m.p *= g;
+  m.p += m.p.y * big * vec3f(0.035 * sin(ph), 0.014 * cos(ph * 2.0), 0.016 * cos(ph * 2.0 + 0.6));
   m.p = rx(m.p, i.c.z); m.x = rx(m.x, i.c.z); m.y = rx(m.y, i.c.z);
   // Clawing out of the ground: rise counts up to zero.
   let up = i.b.w * 2.1 + select(0.0, sin(F.eye.w * 38.0 + i.a.x) * 0.05, i.b.w < 0.0);
