@@ -60,7 +60,9 @@ priv fn Canvas.add(mut c: Canvas, mesh: u64, size: f32, shade: bool, i: [f32; 12
     let q = d / (size * c.view[27])
     // Smaller than a couple of pixels: gone.
     if q > 190.0 { return }
-    let lod: u64 = if q < 9.0 { 0 } else if q < 26.0 { 1 } else { 2 }
+    // Slot 21, also the far plane's: how much nearer the common horde must come for the same detail, when there is a lot of it.
+    let near = if mesh < 26 { q / c.view[21] } else { q }
+    let lod: u64 = if near < 9.0 { 0 } else if near < 26.0 { 1 } else { 2 }
     if if mesh >= PROP_BASE { c.shades(i[0], i[1] + size * 0.5, i[2], size) } else { c.seen(i[0], i[1] + size * 0.5, i[2], size * 0.85) } { c.keys.push((mesh * 3 + lod).to_u32()); for v in i { c.raw.push(v) } }
     if shade {
         let px = i[0] - c.view[29]

@@ -43,6 +43,7 @@ Open <http://localhost:8080/>. The game itself is at `/play/`. You need Node 22 
 | `node bench/film.mjs .work/film hit dash boss` | Films moments frame by frame and lays them out as contact sheets |
 | `node bench/abilities.mjs` | Damage of every ability against the same horde |
 | `VSYNC=1 node tools/bench.mjs high` | Frame cost against horde size, in Chrome |
+| `node tools/still.mjs` | What one frame costs the GPU at each quality, for a busy machine |
 | `node tools/tour.mjs out` | Walks every screen in Chrome and saves pictures |
 | `node tools/listen.mjs out all-cues` | Renders the music and effects to WAV files and measures them |
 | `node tools/sheet.mjs out.jpg 4 a.jpg b.jpg` | Puts pictures side by side on one sheet, four across |

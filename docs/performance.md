@@ -2,32 +2,38 @@
 
 The target is 60 frames a second at 1920 × 1080 on high, on an Apple M5 Max, with about 20,000 alive. A frame at that rate has 16.7 ms.
 
-## What the renderer costs
+## What a frame costs
 
-The machine these were taken on was busy with other work, so frame times on it say more about the neighbours than about the game. Instead the renderer before this rewrite and the one after it drew the same frozen crowd in turns, a few frames each, and the shortest time of each pass is the one shown: the one nobody interrupted. 1920 × 1080, 19,600 alive.
+Held to 60 frames a second on high, in the real game, with the horde packed around the player:
 
-| Quality | Main pass before | Main pass now | Sun map | Triangles | Instances |
+| Alive | Middle frame | 95th in 100 | Later than 20 ms | Simulation | Submission |
 |---|---|---|---|---|---|
-| Low | 1.01 ms | 0.87 ms | 0.05 ms | 1.6 M | 7,400 |
-| Medium | 1.59 ms | 1.31 ms | 0.14 ms | 2.9 M | 13,400 |
-| High | 2.79 ms | 2.25 ms | 0.29 ms | 4.5 M | 20,800 |
-| Ultra | 3.76 ms | 3.27 ms | 0.52 ms | 7.0 M | 30,900 |
+| 10,000 | 16.7 ms | 17.3 ms | none | 1.5 ms | 1.7 ms |
+| 24,576 | 16.8 ms | 21.5 ms | 6.9% | 3.0 ms | 2.4 ms |
 
-A second round, timed the same way against the build above:
+24,576 is the most the simulation holds one by one. Run it with `VSYNC=1 node tools/bench.mjs high 10000,20000`. `bench-60hz.json` and `bench.json` are from an older renderer.
 
-| Quality | Whole frame before | Now | Main pass before | Now |
+The machine was busy with other work the whole time, on the processor and on the graphics chip, so these are pessimistic. For the same reason the next table holds one crowd still, draws it again and again at each quality in turns, and gives the shortest time: 1920 × 1080, 24,576 alive, `node tools/still.mjs`.
+
+| Quality | Whole frame | Main pass | Sun map | Triangles | Drawn |
+|---|---|---|---|---|---|
+| Low | 2.6 ms | 1.8 ms | 0.6 ms | 11.6 M | 45,000 |
+| Medium | 6.2 ms | 3.2 ms | 1.4 ms | 13.3 M | 51,000 |
+| High | 7.8 ms | 4.8 ms | 1.1 ms | 16.7 M | 54,000 |
+| Ultra | 12.1 ms | 7.8 ms | 1.8 ms | 20.2 M | 55,000 |
+
+**Not measured:** a quiet machine, any other graphics chip, and any browser but Chrome.
+
+### Close detail has a budget
+
+The horde used to straggle, with about a hundred creatures within twenty metres. Now it packs in and there are about three thousand, and the distances that suited the first put 25 million triangles in a frame on high and 49 on ultra. So each quality has a number of triangles to spend on creatures nearer than the coarsest detail, `near` in `web/src/gpu.js`, and the distance closes in until they fit. Timed in turns on one frozen crowd, without it and with it:
+
+| Quality | Whole frame without | With | Main pass without | With |
 |---|---|---|---|---|
-| Low | 1.24 ms | 1.06 ms | 0.98 ms | 0.84 ms |
-| Medium | 2.30 ms | 2.09 ms | 1.37 ms | 1.32 ms |
-| High | 3.93 ms | 3.40 ms | 2.34 ms | 2.25 ms |
+| High | 14.0 ms | 8.8 ms | 9.4 ms | 4.1 ms |
+| Ultra | 38.1 ms | 22.7 ms | 28.4 ms | 12.8 ms |
 
-Most of what high gained is the softened copies of the sun map, now read four texels at a time (0.5 ms). Beside a lake with 11,800 alive the mirror went from 1.09 to about 0.20 ms. Redrawing the hills' shadows went from 0.15 ms in one frame of 24 to 0.03 ms in every frame.
-
-With 3,000 alive on high, the main pass went from 1.91 to 1.61 ms in the Hollowwood and from 1.37 to 1.11 ms in open meadow. The meadow frame as a whole went from 1.96 to 2.37 ms: the wide sun map, its softened copies and the exposure meter are extra passes.
-
-Uncapped in the real game with 20,000 alive on high, the median frame was 3.7 ms (3.8 before), the simulation 1.4 ms and submission 1.8 ms.
-
-**Not measured:** the held-to-60 run, `VSYNC=1 node tools/bench.mjs high 10000,20000`. With this much else running it cannot draw enough frames for a GPU time, and neither can the old renderer. Low has not been tried on a real integrated GPU. `bench-60hz.json` and `bench.json` are from the renderer before this one.
+Heroes, colossi and scenery are left out of it.
 
 ## Quality levels
 

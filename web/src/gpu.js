@@ -6,12 +6,12 @@ const HDR = 'rgba16float', U = GPUBufferUsage, T = GPUTextureUsage, PARTS = 4915
 // Colossi: the first mesh, and how far each body reaches from its middle (r in sim/content/creatures.blood). The model spreads wider.
 const GIANT = 26, BODY = [13, 11, 8, 8, 11, 13, 8, 11]
 // scale: of the screen's pixels, px: but never more than this many, so 4K and Retina cost what the level promises. lod: how far
-// detail reaches. grass: how far blades reach, blades: per 4 m patch up close. shadow, far: half width in metres of the two sun maps. clouds: steps through them.
+// detail reaches, near: triangles to spend on creatures closer than the coarsest detail. grass: how far blades reach, blades: per 4 m patch up close. shadow, far: half width in metres of the two sun maps. clouds: steps through them.
 export const QUALITY = {
-  low: { scale: 0.7, px: 1.05e6, msaa: 1, lod: 0.6, crowd: 0.25, grass: 0, blades: 0, shadow: 45, far: 0, share: 0.4, map: 1536, taps: 4, air: 0, mirror: 0, detail: 0, clouds: 5 },
-  medium: { scale: 0.85, px: 2e6, msaa: 1, lod: 0.85, crowd: 0.5, grass: 38, blades: 560, shadow: 60, far: 220, share: 0.7, map: 2048, taps: 8, air: 1, mirror: 0, detail: 1, clouds: 8 },
-  high: { scale: 1, px: 3.7e6, msaa: 4, lod: 1.1, crowd: 0.8, grass: 62, blades: 1024, shadow: 75, far: 300, share: 1, map: 3072, taps: 12, air: 1, mirror: 0.5, detail: 1, clouds: 14 },
-  ultra: { scale: 1, px: 8.3e6, msaa: 4, lod: 1.6, crowd: 1, grass: 84, blades: 1536, shadow: 90, far: 360, share: 1, map: 4096, taps: 16, air: 1, mirror: 0.75, detail: 1, clouds: 24 },
+  low: { scale: 0.7, px: 1.05e6, msaa: 1, lod: 0.6, near: 0.8e6, crowd: 0.25, grass: 0, blades: 0, shadow: 45, far: 0, share: 0.4, map: 1536, taps: 4, air: 0, mirror: 0, detail: 0, clouds: 5 },
+  medium: { scale: 0.85, px: 2e6, msaa: 1, lod: 0.85, near: 1.2e6, crowd: 0.5, grass: 38, blades: 560, shadow: 60, far: 220, share: 0.7, map: 2048, taps: 8, air: 1, mirror: 0, detail: 1, clouds: 8 },
+  high: { scale: 1, px: 3.7e6, msaa: 4, lod: 1.1, near: 1.8e6, crowd: 0.8, grass: 62, blades: 1024, shadow: 75, far: 300, share: 1, map: 3072, taps: 12, air: 1, mirror: 0.5, detail: 1, clouds: 14 },
+  ultra: { scale: 1, px: 8.3e6, msaa: 4, lod: 1.6, near: 3.5e6, crowd: 1, grass: 84, blades: 1536, shadow: 90, far: 360, share: 1, map: 4096, taps: 16, air: 1, mirror: 0.75, detail: 1, clouds: 24 },
 }
 export async function createGpu() {
   if (!navigator.gpu) throw new Error('no-webgpu')
@@ -185,7 +185,7 @@ export class Renderer {
     const data = new Float32Array(out.reduce((a, o) => a + o.length, 0)), runs = []; let at = 0; for (const o of out) if (o.length) { data.set(o, at); runs.push([o[2] * this.bladeAt[o[3]][1], o.length / 4, at / 4, this.bladeAt[o[3]][0]]); at += o.length } return { data, runs }
   }
   /** Take whatever stands between the lens and the hero out of the solid lists; `fsGhost` draws it see-through. Only scenery,
-   *  colossi and creatures near the lens can be in the way, so this looks at a few hundred rows, never at the horde. */
+   *  colossi and creatures near the lens can be in the way, so this looks at a few thousand rows at most, never at the far horde. */
   selectGhosts(I, bins, eye, p) {
     const G = this.ghostC ??= new Float32Array(400 * 12), r = [p[0] - eye[0], p[1] + 1.3 - eye[1], p[2] - eye[2]], h2 = r[0] * r[0] + r[2] * r[2] || 1, L = Math.hypot(...r), runs = []; let at = 0
     const scan = (b, slack) => {
@@ -199,7 +199,7 @@ export class Renderer {
       }
       if (at > start) runs.push([b, start, at - start, true]) // true: a solid thing, with a shadow and a reflection
     }
-    for (let b = PROPS; b < BINS; b++) if (b % 3 < 2) scan(b, 1.6); for (let b = 26 * 3; b < 34 * 3; b++) scan(b, 1.6); for (let b = 0; b < 26 * 3; b += 3) scan(b, 0.5)
+    for (let b = PROPS; b < BINS; b++) if (b % 3 < 2) scan(b, 1.6); for (let b = 26 * 3; b < 34 * 3; b++) scan(b, 1.6); for (const l of [0, 1]) for (let b = l; b < 26 * 3; b += 3) scan(b, 0.5)
     // Tornadoes and thrown crescents are mostly holes, so they are always drawn see-through.
     // So are the echoes a dash leaves: hero rows with a negative flash.
     for (const m of this.airy) for (let b = m * 3; b < m * 3 + 3; b++) {
@@ -209,10 +209,16 @@ export class Renderer {
     }
     return { data: G, n: at, runs }
   }
+  /** A packed horde puts thousands inside the distance that suits a sparse one, so detail closes in until it fits `near`.
+   *  Triangles go with the square of the distance. It never closes further than the front rank. */
+  spend(bins, dt) {
+    let near = 1; for (let i = 0; i < 26 * 3; i++) if (i % 3 < 2) near += bins[i * 2 + 1] * this.rows[i].count / 3
+    this.trim += (clamp(this.trim * Math.sqrt(this.q.near / near), 0.45, 1) - this.trim) * (1 - Math.exp(-dt * 2.5))
+  }
   /** Whatever is about to change its level of detail leaves the solid lists and is drawn as both models at once, sharing each
    *  pixel's samples. The simulation switches at a fixed distance per metre of height; the height it goes by is learnt from
    *  the nearest thing seen past a switch. Distant bins, where most of the horde is, are only looked at now and then. */
-  selectFades(I, bins, eye, k) {
+  selectFades(I, bins, eye, k, trim) {
     const G = this.fadeC ??= new Float32Array(FADES * 12), tall = this.tallC ??= new Float32Array(BINS / 3).fill(1e9), runs = []; let at = 0
     for (let m = 0; m < BINS / 3; m++) { if (m >= 34 && m < 59) continue
       for (let l = 0; l < 3; l++) {
@@ -220,7 +226,7 @@ export class Renderer {
         const b = m * 3 + l, first = bins[b * 2], n = bins[b * 2 + 1], start = at
         for (let j = 0; j < n; j++) {
           const o = (first + j) * 12, s = I[o + 4]; if (!s) continue
-          const dx = I[o] - eye[0], dy = I[o + 1] - eye[1], dz = I[o + 2] - eye[2], d = Math.sqrt(dx * dx + dy * dy + dz * dz) / (s * k); if (l && d < tall[m] * SWITCH[l - 1]) tall[m] = d / SWITCH[l - 1]
+          const dx = I[o] - eye[0], dy = I[o + 1] - eye[1], dz = I[o + 2] - eye[2], d = Math.sqrt(dx * dx + dy * dy + dz * dz) / (s * (m < 26 ? k * trim : k)); if (l && d < tall[m] * SWITCH[l - 1]) tall[m] = d / SWITCH[l - 1]
           if (l === 2) continue; const u = (d / (tall[m] * SWITCH[l]) - 0.86) / 0.14; if (u <= 0 || at >= FADES) continue
           for (let c = 0, g = at * 12; c < 12; c++) G[g + c] = I[o + c]; G[at * 12 + 8] = Math.round(I[o + 8]) + 16 * Math.min(3, 1 + Math.floor(u * 3)); I[o + 4] = 0; at++
         }
@@ -269,7 +275,8 @@ export class Renderer {
     }
     q.writeBuffer(this.pu, 0, new Float32Array([env.exposure, env.bloom ?? 0.11, env.dread, env.hurt, ...env.grade, env.sat, clock, asp, env.eclipse, env.low_hp, ...this.pupil(player, dt), 0, 0]))
     const cull = [...pl]; cull[20] = W ? -sd[0] / sd[1] : 0; cull[22] = W ? -sd[2] / sd[1] : 0 // nobody reads the far plane: its place says how shadows lie
-    const n = sim.draw([...cull, ...view.eye, this.q.lod * (0.9 / view.fov), S, player[0], player[2], this.q.crowd]); const I = sim.f32(sim.inst), bins = sim.u32(sim.bins).slice(), gh = env.solid ? { n: 0, runs: [] } : this.selectGhosts(I, bins, view.eye, player); const fd = this.q.msaa > 1 && !env.solid ? this.selectFades(I, bins, view.eye, this.q.lod * (0.9 / view.fov)) : { n: 0, runs: [] }; if (fd.n) q.writeBuffer(this.fadeB, 0, fd.data, 0, fd.n * 12); q.writeBuffer(this.inst, 0, I, 0, n * 12); if (gh.n) q.writeBuffer(this.ghostB, 0, gh.data, 0, gh.n * 12)
+    const trim = cull[21] = this.trim ??= 1
+    const n = sim.draw([...cull, ...view.eye, this.q.lod * (0.9 / view.fov), S, player[0], player[2], this.q.crowd]); const I = sim.f32(sim.inst), bins = sim.u32(sim.bins).slice(), gh = env.solid ? { n: 0, runs: [] } : this.selectGhosts(I, bins, view.eye, player); const fd = this.q.msaa > 1 && !env.solid ? this.selectFades(I, bins, view.eye, this.q.lod * (0.9 / view.fov), trim) : { n: 0, runs: [] }; this.spend(bins, dt); if (fd.n) q.writeBuffer(this.fadeB, 0, fd.data, 0, fd.n * 12); q.writeBuffer(this.inst, 0, I, 0, n * 12); if (gh.n) q.writeBuffer(this.ghostB, 0, gh.data, 0, gh.n * 12)
     const lawn = this.selectLawn(pl, view.eye); if (lawn.data.length) q.writeBuffer(this.lawnB, 0, lawn.data)
     const tl = this.selectTiles(pl, view.eye, player[1]); q.writeBuffer(this.tiles, 0, tl)
     const dec = sim.decals().slice(); q.writeBuffer(this.dec, 0, dec)
