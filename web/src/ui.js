@@ -112,7 +112,7 @@ export class UI {
       <div class="modes" role="group" aria-label="Kind of run">${MODES.map((q) => `<button data-do="mode" data-v="${q.id}" aria-pressed="${q.id === m}"><i class="box"></i><b>${q.name}</b><small>${q.line}</small></button>`).join('')}</div>
       <p class="best"><span class="ml">${MODES.find((q) => q.id === m)?.line ?? ''} </span>${best ? `Best so far: ${full(best.kills)} slain in ${clock(best.time)}.` : 'Nobody has tried this one yet.'}</p></div>
       ${own ? main('Go out', 'play', 'data-first') : main(`Recruit for ${h.price} embers`, 'unlock', s.embers >= h.price ? 'data-first' : 'disabled')}${own ? '' : `<p class="best">You have ${full(s.embers)} embers.</p>`}</section>`)
-    this.stage.show({ mesh: 34 + s.hero, tall: 2.3, dark: !own }, this.narrow() ? { x: .5, y: .325, fill: .25, span: .5 } : innerHeight < 641 ? { x: .355, y: .54, fill: .78, span: .3 } : { x: .487, y: .53, fill: .74, span: .3 })
+    this.stage.show({ mesh: 34 + s.hero, tall: 2.3, dark: !own }, this.narrow() ? { x: .5, y: .352, fill: .222, span: .5 } : innerHeight < 641 ? { x: .355, y: .54, fill: .78, span: .3 } : { x: .487, y: .53, fill: .74, span: .3 })
   }
   refuge() {
     const s = this.g.save, n = s.refuge, cost = refugeCost(n), N = REFUGE.length

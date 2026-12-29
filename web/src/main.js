@@ -41,7 +41,7 @@ export class Game {
   async toTitle() {
     this.state = 'loading'; this.input.active = false; document.exitPointerLock?.(); await this.world({ seed: 7, hero: Math.floor(Math.random() * 8), mode: MODE.attract }); const s = this.sim, sets = [[46, 43, 35], [44, 40, 34], [36, 48, 46], [34, 46, 35]], set = sets[Math.floor(Math.random() * sets.length)]
     s.do(DO.skip); for (const a of set) s.do(DO.ability, a, 5); for (const [i, v] of [[3, .5], [0, 2], [2, 1]]) s.do(DO.stat, i, v); this.population(this.pop); s.do(DO.minute, 0, 1.2); for (let i = 0; i < 260; i++) { s.step(1 / 30, Math.cos(i * .007) * .5, Math.sin(i * .007) * .5); if (i % 20 === 19) for (const k of [0, 1, 3]) s.drain(k) }
-    this.state = 'title'; this.ui.setHud(false); this.demo ? this.ui.demo() : this.ui.title(); this.cam.pitch = .36; this.cam.want = this.cam.dist = 19; this.cam.pitchTo = null; this.R.canvas.focus()
+    this.state = 'title'; this.ui.setHud(false); this.R.canvas.focus(); this.demo ? this.ui.demo() : this.ui.title(); this.cam.pitch = .36; this.cam.want = this.cam.dist = 19; this.cam.pitchTo = null
   }
   async play() {
     const daily = this.mode === MODE.daily, d = new Date(), seed = daily ? d.getFullYear() * 10000 + d.getMonth() * 100 + d.getDate() : (Math.random() * 2 ** 31) >>> 0, hero = daily ? seed % 8 : this.save.hero
